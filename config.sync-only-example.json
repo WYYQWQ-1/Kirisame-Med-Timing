@@ -1,0 +1,52 @@
+{
+  "_readme": "SYNC-ONLY preset. Rename this file to config.json to leave every server-side value untouched (vanilla) and keep only the animation-timing sync. All four sections below are disabled, so the server mod loads but applies nothing to items/meds/buffs.",
+  "surgery": {
+    "enabled": false,
+    "keepMaxHealthPercent": 100
+  },
+  "medUseTime": {
+    "enabled": false,
+    "multiplier": 1.0,
+    "minSeconds": 0.8,
+    "surgicalKitMultiplier": null,
+    "surgicalKitsOnly": true
+  },
+  "drugBuffs": {
+    "enabled": false,
+    "multiplier": 1.0
+  },
+  "categories": {
+    "allMedical": {
+      "enable": false,
+      "useTimeMultiplier": null,
+      "hpResource": null,
+      "hpResourceRate": null,
+      "duration": null,
+      "uses": null
+    },
+    "injectors": {
+      "enable": false,
+      "useTimeMultiplier": null,
+      "hpResource": null,
+      "hpResourceRate": null,
+      "duration": null,
+      "uses": null
+    },
+    "pills": {
+      "enable": false,
+      "useTimeMultiplier": null,
+      "hpResource": null,
+      "hpResourceRate": null,
+      "duration": null,
+      "uses": null
+    },
+    "medkits": {
+      "enable": false,
+      "useTimeMultiplier": null,
+      "hpResource": null,
+      "hpResourceRate": null,
+      "duration": null,
+      "uses": null
+    }
+  }
+}
