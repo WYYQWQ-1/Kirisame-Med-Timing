@@ -54,6 +54,14 @@ internal static class MedAnimatorSpeed
 				num *= 1f + ResolveSkillBonus(controller);
 			}
 			num *= SurgeryCompat.ExtraScaleFor(item);
+
+			// SkillsExtended 兼容：把它的 FirstAid 动画加成乘回来
+			float seBuff = Plugin.SkillsExtendedFirstAidBuff(controller);
+			if (seBuff > 0f)
+			{
+				// 它的时长被 ×(1-buff) 缩短，动画要按 1/(1-buff) 补回来才同步
+				num *= 1f / Math.Max(0.25f, 1f - seBuff);
+			}
 			if (num <= 0.01f)
 			{
 				num = 1f;

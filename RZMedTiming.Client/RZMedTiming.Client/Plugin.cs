@@ -22,7 +22,7 @@ public class Plugin : BaseUnityPlugin
 	public const string PluginName = "Kirisame Med Timing (Surgery)";
 
 	/// <summary>版本号单一来源：BepInPlugin 和启动横幅都从这里取。</summary>
-	public const string PluginVersion = "1.1.5";
+	public const string PluginVersion = "1.1.6";
 
 	internal static Plugin Instance = null;
 
@@ -258,6 +258,171 @@ public class Plugin : BaseUnityPlugin
 		catch
 		{
 		}
+	}
+
+
+	/// <summary>
+	/// SkillsExtended 兼容：它的 FirstAid 会缩短实际治疗时长（× (1 - FirstAidItemSpeedBuff)）。
+	/// 我们覆盖了动画倍率，所以要按 1/(1-buff) 把它那部分缩时补回动画，两者才同步。
+	/// 按「类型名含 SkillsExtended」搜索字段，避免 prepatch 改名字导致读不到。
+	/// </summary>
+	private static float _seBuff = float.NaN;
+	private static bool _seDiagLogged;
+
+	private static bool _seEnterLogged;
+
+	internal static float SkillsExtendedFirstAidBuff(object playerHint = null)
+	{
+		if (!_seEnterLogged)
+		{
+			_seEnterLogged = true;
+			Log.LogInfo((object)"[KirisameMedTiming] SE compat: entered SkillsExtendedFirstAidBuff()");
+		}
+		if (!float.IsNaN(_seBuff))
+		{
+			return _seBuff;
+		}
+		try
+		{
+			object obj = TrySkillManagerFromPlayer(playerHint) ?? FindSkillManager();
+			if (obj == null)
+			{
+				if (!_seDiagLogged)
+				{
+					_seDiagLogged = true;
+					Log.LogWarning((object)("[KirisameMedTiming] SE compat: SkillManager unavailable (playerHint=" + (playerHint == null ? "null" : playerHint.GetType().Name) + ")"));
+				}
+				return 0f;
+			}
+			Type st = obj.GetType();
+			object mgr = null;
+			foreach (FieldInfo f in st.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (f.FieldType.Name.IndexOf("SkillsExtended", StringComparison.OrdinalIgnoreCase) >= 0)
+				{
+					mgr = f.GetValue(obj);
+					break;
+				}
+			}
+			foreach (PropertyInfo pr in st.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (mgr != null)
+				{
+					break;
+				}
+				if (pr.PropertyType.Name.IndexOf("SkillsExtended", StringComparison.OrdinalIgnoreCase) >= 0)
+				{
+					mgr = pr.GetValue(obj);
+				}
+			}
+			if (mgr == null)
+			{
+				if (!_seDiagLogged)
+				{
+					_seDiagLogged = true;
+					Log.LogInfo((object)("[KirisameMedTiming] SkillsExtended not found on SkillManager (field/property scan) - compat off"));
+				}
+				_seBuff = 0f;
+				return 0f;
+			}
+
+			Type t = mgr.GetType();
+			object buffObj = null;
+			foreach (FieldInfo f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (f.Name.IndexOf("FirstAidItemSpeed", StringComparison.OrdinalIgnoreCase) >= 0)
+				{
+					buffObj = f.GetValue(mgr);
+					break;
+				}
+			}
+			float value = 0f;
+			if (buffObj is float direct)
+			{
+				value = direct;
+			}
+			else if (buffObj != null)
+			{
+				Type bt = buffObj.GetType();
+				object v = bt.GetProperty("Value", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(buffObj)
+					?? bt.GetField("Value", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(buffObj);
+				if (v is float f2)
+				{
+					value = f2;
+				}
+			}
+			if (float.IsNaN(value) || float.IsInfinity(value) || value < 0f || value >= 1f)
+			{
+				value = 0f;
+			}
+			if (!_seDiagLogged)
+			{
+				_seDiagLogged = true;
+				Log.LogInfo((object)("[KirisameMedTiming] SkillsExtended detected - FirstAidItemSpeedBuff=" + value.ToString("F3") + " -> animation x" + (1f / Math.Max(0.25f, 1f - value)).ToString("F3")));
+			}
+			_seBuff = value;
+			return value;
+		}
+		catch (Exception ex)
+		{
+			if (!_seDiagLogged)
+			{
+				_seDiagLogged = true;
+				Log.LogWarning((object)("[KirisameMedTiming] SE compat failed: " + ex.GetType().Name + ": " + ex.Message));
+			}
+		}
+		return 0f;
+	}
+
+
+	/// <summary>从玩家对象（或 MedsController）反查 SkillManager。</summary>
+	private static object? TrySkillManagerFromPlayer(object hint)
+	{
+		try
+		{
+			object cur = hint;
+			for (int depth = 0; cur != null && depth < 4; depth++)
+			{
+				Type t = cur.GetType();
+				object next = t.GetProperty("Profile", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(cur)
+					?? t.GetProperty("Player", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(cur)
+					?? t.GetField("_player", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(cur);
+				if (next == null)
+				{
+					break;
+				}
+				object skills = next.GetType().GetProperty("Skills", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(next)
+					?? next.GetType().GetProperty("SkillsInfo", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(next);
+				if (skills != null && HasSkillsExtended(skills))
+				{
+					return skills;
+				}
+				cur = next;
+			}
+		}
+		catch
+		{
+		}
+		return null;
+	}
+
+	private static bool HasSkillsExtended(object skillManager)
+	{
+		try
+		{
+			Type t = skillManager.GetType();
+			foreach (FieldInfo f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (f.FieldType.Name.IndexOf("SkillsExtended", StringComparison.OrdinalIgnoreCase) >= 0)
+				{
+					return true;
+				}
+			}
+		}
+		catch
+		{
+		}
+		return false;
 	}
 
 	public static float SurgerySkillSpeedBonus()
