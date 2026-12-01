@@ -32,9 +32,7 @@
 - **Plugin GUID constant fixed.** The declared GUID did not match the one the
   plugin registers under, so other mods depending on this one could not find it.
 
-- **Duplicate hooks with Make Meds Great Again removed.** With that mod installed
-  the healing hooks were installed twice, which doubled some work per limb and
-  duplicated log lines.
+
 
 **Notes**
 
