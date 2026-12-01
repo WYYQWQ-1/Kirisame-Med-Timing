@@ -86,9 +86,13 @@ namespace KirisameMedTiming.Client.Qm
                 nameof(Player.MedsController.MedsInHandsOperation.HideWeaponComplete));
 
         [PatchPostfix]
-        private static void Postfix()
+        private static void Postfix(Player.MedsController.MedsInHandsOperation __instance)
         {
-            try { HealSpeed.RestoreAnimatorDeferred("hide-weapon-complete"); }
+            try
+            {
+                var controller = HealSpeed.GetOperationController(__instance);
+                HealSpeed.RestoreAnimatorDeferredIfOwner(controller, "hide-weapon-complete");
+            }
             catch (Exception ex) { Plugin.LogSource?.LogError($"QuickMeds: hide-weapon-complete restore failed.\n{ex}"); }
         }
     }

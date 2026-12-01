@@ -28,6 +28,7 @@ namespace KirisameMedTiming.Client.Qm
         private static bool _healSessionPatchApplied;
         private static bool _effectCapturePatchApplied;
         private static bool _effectStartedPatchApplied;
+        private static bool _effectDelayPatchApplied;
         private static bool _movementRetargetPatchApplied;
         private static bool _teardownPatchesApplied;
         private static bool _adaptiveHealSpeedRuntimeDisabled;
@@ -100,6 +101,7 @@ namespace KirisameMedTiming.Client.Qm
             _healSessionPatchApplied &&
             _effectCapturePatchApplied &&
             _effectStartedPatchApplied &&
+            _effectDelayPatchApplied &&
             _movementRetargetPatchApplied &&
             _teardownPatchesApplied;
 
@@ -137,12 +139,36 @@ namespace KirisameMedTiming.Client.Qm
             return true;
         }
 
-        public static void DisableAdaptiveHealSpeed()
+        private static int _adaptiveFailureCount;
+
+        /// <summary>
+        /// 运行期失败善后：连续失败到阈值才真正钉死，且**绝不改写用户配置**。
+        /// 2026-11-21 修复：旧实现在这里把 _adaptiveHealSpeed.Value 写成 false（等于替用户
+        /// 关掉 F12 开关并落盘），一次异常就永久失效 —— 这就是"偶发一次、整局失效"的来源。
+        /// </summary>
+        /// <summary>启动期硬锁：关键 hook 没挂上，本会话直接不用自适应（不打故障计数）。</summary>
+        public static void LockAdaptiveHealSpeedForSession(string reason)
         {
             _adaptiveHealSpeedRuntimeDisabled = true;
+            LogSource?.LogWarning($"QuickMeds: adaptive speed locked for this session ({reason}); config untouched");
+        }
 
-            if (_adaptiveHealSpeed != null && _adaptiveHealSpeed.Value)
-                _adaptiveHealSpeed.Value = false;
+        public static void DisableAdaptiveHealSpeed()
+        {
+            _adaptiveFailureCount++;
+            if (_adaptiveFailureCount <= 5)
+                LogSource?.LogWarning($"QuickMeds: adaptive speed fault #{_adaptiveFailureCount}; next medicine will retry");
+            if (_adaptiveFailureCount < 3)
+                return;
+            _adaptiveHealSpeedRuntimeDisabled = true;
+            LogSource?.LogWarning("QuickMeds: adaptive speed disabled for this session after 3 faults (config untouched)");
+        }
+
+        /// <summary>每次开始新的用药会话时重新上膛：清掉运行期闩锁，让失败只影响一次。</summary>
+        public static void RearmAdaptiveHealSpeed()
+        {
+            _adaptiveHealSpeedRuntimeDisabled = false;
+            _adaptiveFailureCount = 0;
         }
 
         public static void Init(ConfigFile config, ManualLogSource log)
@@ -264,8 +290,9 @@ namespace KirisameMedTiming.Client.Qm
             {
                 if (_adaptiveHealSpeedRuntimeDisabled)
                 {
-                    if (_adaptiveHealSpeed.Value)
-                        _adaptiveHealSpeed.Value = false;
+                    // 2026-11-21：不再把用户开关按回 false（那是"写 cfg"，重启前无法恢复的元凶）。
+                    // 只提示一句，本次会话不生效；用户可以在下一次启动后自然恢复。
+                    LogSource?.LogWarning("QuickMeds: adaptive speed is disabled for this session; F12 toggle left untouched");
                     return;
                 }
 
@@ -577,48 +604,28 @@ namespace KirisameMedTiming.Client.Qm
         /// </summary>
         public static void EnableAdaptiveOnly()
         {
-            if (ModEnvironment.IsMmgaInstalled)
+            // 2026-11-21：Init() 已经 EnablePatches() 过一遍；这里只是"并入方的入口"，
+            // 再挂一遍会让同一批 Harmony patch 重复（每肢多一次 Begin / 日志成对重复）。
+            if (_patchesEnabled)
             {
-                LogSource?.LogInfo($"QuickMeds: MMGA detected ({ModEnvironment.MmgaGuid}); movement left to it.");
-                _movementPatchApplied = false;
+                LogSource?.LogInfo("QuickMeds: patches already enabled; skip duplicate mount");
+                return;
             }
-            else
-            {
-                _movementPatchApplied = TryEnable("movement (SetPhysicalCondition)", new PhysicalConditionPatch());
-            }
-
-            bool finishPatch = TryEnable("healing finished", new HealingFinishedPatch());
-            bool resetPatch = TryEnable("healing reset", new HealingResetPatch());
-            bool removePatch = TryEnable("healing removed", new HealingRemovedPatch());
-            _teardownPatchesApplied = finishPatch && resetPatch && removePatch;
-
-            _healSessionPatchApplied = TryEnable("heal session tracking", new HealSpeedPatch());
-            _effectCapturePatchApplied = TryEnable("heal effect capture", new DoMedEffectPatch());
-            _effectStartedPatchApplied = TryEnable("heal effect started timing/animation", new MedEffectStartedPatch());
-            TryEnable("heal animation diagnostics", new UseTimeMultiplierPatch());
-            _movementRetargetPatchApplied = TryEnable("heal speed follows movement", new MovementStateChangedPatch());
-            TryEnable("hide-weapon-complete animator restore", new HideWeaponCompletePatch());
-
-            if (!AdaptiveHealSpeedAvailable)
-            {
-                DisableAdaptiveHealSpeed();
-                LogSource?.LogError(
-                    "QuickMeds: adaptive heal speed safety lock engaged because a critical hook failed. " +
-                    "The F12 adaptive toggle has been forced OFF; healing speed will remain vanilla 1.0x.");
-            }
-            else
-            {
-                _adaptiveHealSpeedRuntimeDisabled = false;
-            }
+            EnablePatches();
         }
+
+        private static bool _patchesEnabled;
 
         public static void EnablePatches()
         {
+            if (_patchesEnabled)
+                return;
+
             // Always install the movement hook when MMGA is absent. The prefix is cheap and reads
             // settings live, so enabling a movement option in F12 no longer requires a restart.
             if (ModEnvironment.IsMmgaInstalled)
             {
-                LogSource.LogInfo(
+                LogSource?.LogInfo(
                     $"QuickMeds: Make Meds Great Again detected ({ModEnvironment.MmgaGuid}). " +
                     "Leaving movement features to it; healing features remain independent.");
             }
@@ -635,23 +642,29 @@ namespace KirisameMedTiming.Client.Qm
             _healSessionPatchApplied = TryEnable("heal session tracking", new HealSpeedPatch());
             _effectCapturePatchApplied = TryEnable("heal effect capture", new DoMedEffectPatch());
             _effectStartedPatchApplied = TryEnable("heal effect started timing/animation", new MedEffectStartedPatch());
+            _effectDelayPatchApplied = TryEnable("heal start-delay scaling", new MedEffectDelayPatch());
 
             // Diagnostic-only observer. QuickMeds does not multiply EFT's own use-time parameter.
             TryEnable("heal animation diagnostics", new UseTimeMultiplierPatch());
             _movementRetargetPatchApplied = TryEnable("heal speed follows movement", new MovementStateChangedPatch());
 
+            // 收包完成时把动画还原（原先只在 EnableAdaptiveOnly 里挂，而那段永远早退 ⇒ 从没挂上过）
+            TryEnable("hide-weapon-complete animator restore", new HideWeaponCompletePatch());
+
             if (!AdaptiveHealSpeedAvailable)
             {
-                DisableAdaptiveHealSpeed();
-                LogSource.LogError(
-                    "QuickMeds: adaptive heal speed safety lock engaged because a critical hook failed. " +
-                    "The F12 adaptive toggle has been forced OFF; healing speed will remain vanilla 1.0x. " +
+                LockAdaptiveHealSpeedForSession("critical hook missing");
+                LogSource?.LogError(
+                    "QuickMeds: adaptive heal speed unavailable because a critical hook failed. " +
+                    "It stays off for this session; your F12 toggle is left as-is. " +
                     "Movement and auto-cancel can continue where available.");
             }
             else
             {
                 _adaptiveHealSpeedRuntimeDisabled = false;
             }
+
+            _patchesEnabled = true;
         }
 
         private static bool TryEnable(string description, SPT.Reflection.Patching.ModulePatch patch)

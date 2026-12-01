@@ -3,7 +3,7 @@
 > 本 mod 最初 fork 自 RZ-99 的 Direct Reload & Painless Meds，现独立维护，GUID 已改为 com.kirisame.medtiming。
 
 SPT 4.1 用的医疗 / 手术时间与动画同步 mod（客户端 + 服务端）。
-作者：Kirisame dish ｜ 许可：MIT ｜ modGUID：`com.kirisame.medtiming`（客户端 `com.kirisame.medtiming.client`）
+作者：Kirisame dish ｜ 许可：MIT ｜ modGUID：`com.kirisame.medtiming`（客户端与服务端同 GUID）
 
 ## 功能
 

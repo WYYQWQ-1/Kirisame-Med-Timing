@@ -21,6 +21,13 @@ internal static class MedAnimatorSpeed
 	private static bool _lastIsSurgicalKit;
 	// C 版：当前已应用到“效果时长”的自适应倍率（用于增量缩放）。
 	private static float _appliedMult = 1f;
+	private static bool _loggedInert;
+	private static bool _loggedSkip;
+	private static float _lastTickAt;
+
+	// 诊断用只读出口（[KMTTRACE] 埋点使用，不参与逻辑）
+	internal static bool DiagInSurgery => InSurgery;
+	internal static float DiagLastBase => _lastBase;
 
 	public static void Apply(object controller, Item item, bool isSurgicalKit, bool isBlackedLimb)
 	{
@@ -34,26 +41,56 @@ internal static class MedAnimatorSpeed
 		// 关闭时引擎会跳过手术包，由本处走原版技能感知同步（保证原版同步不被破坏）。
 		if (SurgeryCompat.HybridSurgery && SurgeryCompat.SurgeryMobilityEnabled)
 		{
+			// mode C + 手术可移动：动画由 QuickMeds(HealSpeed) 负责，本类不写。
+			// 以前这里静默返回，日志里看不到任何痕迹，排查时误以为"写入失败"。
+			if (!_loggedInert)
+			{
+				_loggedInert = true;
+				Plugin.Log.LogInfo("[KirisameMedTiming] hybrid+mobility: MedAnimatorSpeed inert (QuickMeds owns animator)");
+			}
 			return;
 		}
 		if (!Plugin.EnableMedAnimSync.Value || (Plugin.SurgicalKitOnly.Value && !isSurgicalKit))
 		{
+			if (Plugin.DebugLog.Value && !_loggedSkip)
+			{
+				_loggedSkip = true;
+				Plugin.Log.LogInfo($"[KirisameMedTiming] Apply skipped: animSync={Plugin.EnableMedAnimSync.Value} surgicalKit={isSurgicalKit} kitOnly={Plugin.SurgicalKitOnly.Value}");
+			}
+			if (KirisameMedTiming.Client.Diag.MedTrace.Throttle("apply.skip", 1f))
+			{
+				KirisameMedTiming.Client.Diag.MedTrace.Log("ANIM.SKIP", $"animSync={Plugin.EnableMedAnimSync.Value} surgicalKit={isSurgicalKit} kitOnly={Plugin.SurgicalKitOnly.Value} item={item?.TemplateId}");
+			}
 			return;
 		}
 		try
 		{
+			if (Plugin.DebugLog.Value)
+			{
+				Plugin.Log.LogInfo($"[KirisameMedTiming] Apply enter: surgicalKit={isSurgicalKit} blackedLimb={isBlackedLimb} item={item?.Id} kitOnly={Plugin.SurgicalKitOnly.Value}");
+			}
 			object animator = GetAnimator(controller);
 			if (animator == null)
 			{
+				// 以前这里是静默 return：日志里看不出"取不到 animator"，
+				// 会被误判成"没进 Apply"。现在留痕。
+				if (Plugin.DebugLog.Value)
+				{
+					Plugin.Log.LogWarning("[KirisameMedTiming] Apply: _firearmsAnimator is null -> animation speed NOT written");
+				}
+				KirisameMedTiming.Client.Diag.MedTrace.Log("ANIM.NULL", $"animator null; constructor={controller?.GetType().Name} surgical={isSurgicalKit}");
 				return;
 			}
 
 			float num = Plugin.BaseAnimationScale();
+			float diagSkill = 0f;
 			if (Plugin.SkillAwareSurgerySync.Value & isBlackedLimb)
 			{
-				num *= 1f + ResolveSkillBonus(controller);
+				diagSkill = ResolveSkillBonus(controller);
+				num *= 1f + diagSkill;
 			}
-			num *= SurgeryCompat.ExtraScaleFor(item);
+			float diagExtra = SurgeryCompat.ExtraScaleFor(item);
+			num *= diagExtra;
 
 			// SkillsExtended 兼容：把它的 FirstAid 动画加成乘回来
 			float seBuff = Plugin.SkillsExtendedFirstAidBuff(controller);
@@ -91,6 +128,12 @@ internal static class MedAnimatorSpeed
 
 			WriteSpeed(final);
 
+			float readBack = ((animator is FirearmsAnimator diagFa) ? (diagFa.Animator?.speed ?? -1f) : -1f);
+			KirisameMedTiming.Client.Diag.MedTrace.Log("ANIM.WRITE",
+				$"surgical={isSurgicalKit} blacked={isBlackedLimb} base={Plugin.BaseAnimationScale():0.000} " +
+				$"skill={diagSkill:0.000} extra={diagExtra:0.000} se={seBuff:0.000} " +
+				$"hybrid={hybridApplied} want={final:0.000} readBack={readBack:0.000} item={item?.TemplateId}");
+
 			if (Plugin.DebugLog.Value)
 			{
 				Plugin.Log.LogInfo((object)$"[KirisameMedTiming] SetAnimationSpeed (surgical kit) = {final:F3} (blackedLimb={isBlackedLimb}, skill={Plugin.SurgerySkillSpeedBonus():P0}, hybrid={hybridApplied})");
@@ -110,6 +153,11 @@ internal static class MedAnimatorSpeed
 	/// </summary>
 	public static void ReapplyForMovement()
 	{
+		// mode C + 手术可移动：动画归 QuickMeds 管，本类不得再写（否则与 Tick 互相覆盖）。
+		if (SurgeryCompat.HybridSurgery && SurgeryCompat.SurgeryMobilityEnabled)
+		{
+			return;
+		}
 		if (!SurgeryCompat.HybridSurgery || _animator == null || !_lastIsSurgicalKit || !SurgeryCompat.SurgeryMobilityEnabled)
 		{
 			return;
@@ -163,6 +211,11 @@ internal static class MedAnimatorSpeed
 		{
 			value = 1f;
 		}
+		if (_animator is FirearmsAnimator fa)
+		{
+			fa.SetAnimationSpeed(value);
+			return;
+		}
 		_setSpeed?.Invoke(_animator, new object[1] { value });
 	}
 
@@ -175,8 +228,93 @@ internal static class MedAnimatorSpeed
 		return _animatorField?.GetValue(controller);
 	}
 
+	/// <summary>
+	/// B 路径（手术可移动关闭）的自愈复核：每 0.25s 读一次实际动画速度，
+	/// 与上次写入值不一致就重写。作用与 QuickMeds 的 Tick 相同，覆盖手术包这条独立路径。
+	/// </summary>
+	public static void Tick()
+	{
+		try
+		{
+			if (SurgeryCompat.AdaptiveSurgery) return;
+			if (SurgeryCompat.HybridSurgery && SurgeryCompat.SurgeryMobilityEnabled) return;
+			if (!InSurgery) return;                      // 最便宜的判断放最前
+			float now = UnityEngine.Time.realtimeSinceStartup;
+			if (now - _lastTickAt < 0.25f) return;       // 节流：每帧只花一次减法比较
+			_lastTickAt = now;
+			if (_animator == null || _lastBase <= 0.01f)
+			{
+				if (KirisameMedTiming.Client.Diag.MedTrace.Throttle("tick.noanim", 2f))
+				{
+					KirisameMedTiming.Client.Diag.MedTrace.Log("TICK.YIELD", $"animator={(_animator == null ? "null" : "set")} lastBase={_lastBase:0.000} (no self-heal possible)");
+				}
+				return;
+			}
+			if (!Plugin.EnableMedAnimSync.Value) return;
+			// 安全阀：手上已经不是医疗控制器（或本地玩家不在了）就别再钉速度，
+			// 避免"teardown 三个钩子全失效 ⇒ InSurgery 永远 true ⇒ 动画被钉死且不自愈"。
+			try
+			{
+				var me = Comfort.Common.Singleton<EFT.GameWorld>.Instance?.MainPlayer as EFT.Player;
+				if (me == null || me.HandsController is not EFT.Player.MedsController)
+				{
+					if (KirisameMedTiming.Client.Diag.MedTrace.Throttle("tick.hands", 2f))
+					{
+						KirisameMedTiming.Client.Diag.MedTrace.Log("TICK.YIELD", $"hands={me?.HandsController?.GetType().Name ?? "null"} inSurgery={InSurgery} want={_lastBase:0.000}");
+					}
+					return;
+				}
+			}
+			catch { return; }
+			// Q3：有 QuickMeds 会话在管动画时让位（避免 4Hz 互相拉扯）
+			if (KirisameMedTiming.Client.Qm.HealSpeed.IsTracking)
+			{
+				if (KirisameMedTiming.Client.Diag.MedTrace.Throttle("tick.qm", 2f))
+				{
+					KirisameMedTiming.Client.Diag.MedTrace.Log("TICK.YIELD",
+						$"yield to QuickMeds (tracking) want={_lastBase:0.000} qmApplied={KirisameMedTiming.Client.Qm.HealSpeed.DiagAnimatorApplied} " +
+						$"qmWrite={KirisameMedTiming.Client.Qm.HealSpeed.DiagAnimatorWrite:0.000}");
+				}
+				return;
+			}
+			var fa = _animator as FirearmsAnimator;
+			if (fa == null) return;
+			// ObjectInHandsAnimator.Animator 返回的是 IAnimator（AnimationSystem.Types），
+			// 不是 UnityEngine.Animator —— 以前 as UnityEngine.Animator 恒为 null，整个 Tick 等于死代码。
+			float actual;
+			try { actual = fa.Animator != null ? fa.Animator.speed : -1f; }
+			catch { actual = -1f; }
+			if (actual < 0f) return;
+			if (Math.Abs(actual - _lastBase) > 0.05f)
+			{
+				WriteSpeed(_lastBase);
+				if (Plugin.DebugLog.Value)
+					Plugin.Log.LogInfo($"[KirisameMedTiming] ANIM REASSERT want={_lastBase:F3} was={actual:F3} source=medtick");
+			}
+		}
+		catch { }
+	}
+
 	public static void Reset()
 	{
+		float readBefore = -1f;
+		try
+		{
+			if (_animator is FirearmsAnimator resetFa)
+			{
+				readBefore = resetFa.Animator?.speed ?? -1f;
+			}
+		}
+		catch
+		{
+		}
+		KirisameMedTiming.Client.Diag.MedTrace.Log("ANIM.RESET",
+			$"wasInSurgery={InSurgery} wasBase={_lastBase:0.000} appliedMult={_appliedMult:0.000} animRead={readBefore:0.000} -> force 1.000");
+		if (Plugin.DebugLog.Value && InSurgery)
+		{
+			// 手术还没结束就 Reset，会把动画打回 1.0 —— 这是"中途失效"最常见的一种
+			Plugin.Log.LogInfo($"[KirisameMedTiming] Reset while InSurgery=true (was base={_lastBase:F3}); animator speed forced to 1.0");
+		}
 		InSurgery = false;
 		_lastIsSurgicalKit = false;
 		_lastBase = 1f;
@@ -185,7 +323,8 @@ internal static class MedAnimatorSpeed
 		{
 			try
 			{
-				_setSpeed?.Invoke(_animator, new object[1] { 1f });
+				if (_animator is FirearmsAnimator fa) fa.SetAnimationSpeed(1f);
+				else _setSpeed?.Invoke(_animator, new object[1] { 1f });
 			}
 			catch
 			{

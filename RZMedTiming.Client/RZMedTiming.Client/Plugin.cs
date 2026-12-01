@@ -17,12 +17,18 @@ namespace KirisameMedTiming.Client;
 [BepInPlugin("com.kirisame.medtiming", "Kirisame Med Timing (Surgery)", Plugin.PluginVersion)]
 public class Plugin : BaseUnityPlugin
 {
-	public const string PluginGuid = "com.kirisame.medtiming.client";
+	/// <summary>与 [BepInPlugin] 的 GUID 保持一致（旧值是 com.kirisame.medtiming.client，
+	/// 与实际注册的 GUID 不符，导致 BepInDependency 找不到本插件）。</summary>
+	public const string PluginGuid = "com.kirisame.medtiming";
 
 	public const string PluginName = "Kirisame Med Timing (Surgery)";
 
-	/// <summary>版本号单一来源：BepInPlugin 和启动横幅都从这里取。</summary>
-	public const string PluginVersion = "1.1.6";
+	/// <summary>版本号单一来源：BepInPlugin 和启动横幅都从这里取。
+	/// 必须是合法 System.Version（BepInEx 用 Version.Parse 校验，带 -suffix 会整插件被跳过）。</summary>
+	public const string PluginVersion = "1.1.7";
+
+	/// <summary>构建标记：只进日志，不进 [BepInPlugin] 版本号。</summary>
+	public const string BuildTag = "dtrace4";
 
 	internal static Plugin Instance = null;
 
@@ -199,6 +205,19 @@ public class Plugin : BaseUnityPlugin
 		{
 			((ModulePatch)new MedsOpRemovePatch()).Enable();
 		});
+		// 诊断构建（dtrace）：只埋点，不改行为。抓满部位打断 / 手术同步失效的真实断点。
+		TryEnable("Trace-Spawn", () =>
+		{
+			((ModulePatch)new KirisameMedTiming.Client.Diag.SpawnTracePatch()).Enable();
+		});
+		TryEnable("Trace-GoNextBodyPart", () =>
+		{
+			((ModulePatch)new KirisameMedTiming.Client.Diag.GoNextTracePatch()).Enable();
+		});
+		TryEnable("Trace-OnEffectRemoved", () =>
+		{
+			((ModulePatch)new KirisameMedTiming.Client.Diag.EffectRemovedTracePatch()).Enable();
+		});
 		if (ModEnvironment.IsHeadlessClient)
 		{
 			Log.LogInfo((object)"[KirisameMedTiming] Headless client detected - movement patches disabled.");
@@ -229,7 +248,11 @@ public class Plugin : BaseUnityPlugin
 				Log.LogError((object)("[KirisameMedTiming] QuickMeds subsystem init failed: " + ex));
 			}
 		}
-		Log.LogInfo((object)("[KirisameMedTiming] Client plugin " + PluginVersion + " loaded — SPT 4.1 edition " + $"(animSync: {EnableMedAnimSync.Value}, kitOnly: {SurgicalKitOnly.Value}, " + $"base: {MedAnimSpeedScale.Value}, skillAware: {SkillAwareSurgerySync.Value}, " + $"extraBig: {ExtraAnimScaleBig.Value}, extraSmall: {ExtraAnimScaleSmall.Value}, batchSurgery: {EnableBatchSurgery.Value})"));
+		Log.LogInfo((object)("[KirisameMedTiming] Client plugin " + PluginVersion + "-" + BuildTag + " loaded — SPT 4.1 edition " + $"(animSync: {EnableMedAnimSync.Value}, kitOnly: {SurgicalKitOnly.Value}, " + $"base: {MedAnimSpeedScale.Value}, skillAware: {SkillAwareSurgerySync.Value}, " + $"extraBig: {ExtraAnimScaleBig.Value}, extraSmall: {ExtraAnimScaleSmall.Value}, batchSurgery: {EnableBatchSurgery.Value})"));
+		if (!string.IsNullOrEmpty(BuildTag))
+		{
+			Log.LogInfo((object)("[KirisameMedTiming] TRACE BUILD ACTIVE — look for [KMTTRACE] lines; this build also scales the MedEffect start delay"));
+		}
 	}
 
 	private void Update()
@@ -243,6 +266,17 @@ public class Plugin : BaseUnityPlugin
 			{
 				MedicalItemsEditor.Toggle();
 			}
+		}
+		catch
+		{
+		}
+		try
+		{
+			// 动画速度复核（0.25s 节流，内部各自判断路径/会话）
+			KirisameMedTiming.Client.Qm.HealSpeed.Tick();
+			KirisameMedTiming.Client.Patches.MedAnimatorSpeed.Tick();
+			// 诊断构建：1Hz 状态采样（[KMTTRACE] SAMPLE）
+			KirisameMedTiming.Client.Diag.MedTrace.SampleTick();
 		}
 		catch
 		{

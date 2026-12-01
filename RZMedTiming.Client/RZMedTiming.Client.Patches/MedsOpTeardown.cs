@@ -77,10 +77,14 @@ internal static class MedsOpTeardown
 
 	public static void Cleanup(string reason = "unknown")
 	{
+		KirisameMedTiming.Client.Diag.MedTrace.Log("OP.CLEANUP",
+			$"reason={reason} inSurgery={MedAnimatorSpeed.DiagInSurgery} op={(CurrentOperation == null ? "null" : "set")} " +
+			$"q={KirisameMedTiming.Client.Diag.MedTrace.QueueCount(KirisameMedTiming.Client.Diag.MedTrace.LocalOperation)}");
 		try { BatchSurgeryPatch.LogTeardown(reason); } catch { }
 		HealAutoCancel.Unwatch();
 		MedAnimatorSpeed.Reset();
 		CurrentOperation = null;
+		KirisameMedTiming.Client.Diag.MedTrace.ClearLocal();
 	}
 
 	/// <summary>
