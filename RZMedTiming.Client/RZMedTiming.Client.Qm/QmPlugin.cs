@@ -209,9 +209,9 @@ namespace KirisameMedTiming.Client.Qm
 
             if (ModEnvironment.IsAutoCancelModInstalled)
             {
-                LogSource.LogInfo(
-                    $"QuickMeds: COMPAT HealingAutoCancel detected guid={ModEnvironment.AutoCancelGuid} " +
-                    $"version={ModEnvironment.AutoCancelVersion}; internal auto-cancel disabled.");
+                // 加载顺序通常让外部自动取消 mod 排在 KMT 之后，此时还查不到；
+                // 真正命中时会在首次治疗（HealAutoCancel.Watch）里再补一次同样的日志。
+                HealAutoCancel.AnnounceExternalAutoCancel();
             }
 
             if (ModEnvironment.IsContinuousHealingInstalled)

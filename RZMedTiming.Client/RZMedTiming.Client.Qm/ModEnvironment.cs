@@ -149,12 +149,16 @@ namespace KirisameMedTiming.Client.Qm
             if (_autoCancelChecked)
                 return;
 
-            _autoCancelChecked = true;
+            // BepInEx 按加载顺序把插件填进 IL2CPPChainloader.Instance.Plugins：KMT 初始化时排在
+            // 它后面的外部 mod（例如 VRDoktor-HealingAutoCancel）还没注册，第一次查询必然是 false。
+            // 所以只缓存「命中」的结果；没命中就留到下次（首次治疗开始）再查，
+            // 否则让位逻辑会因一次过早的失败查询而永久失效，两个自动取消会同时生效。
             DetectPlugin(
                 exactGuid: "HealingAutoCancel",
                 normalizedTokens: new[] { "healingautocancel", "improvedselfcare" },
                 out _autoCancelGuid,
                 out _autoCancelVersion);
+            _autoCancelChecked = _autoCancelGuid != null;
         }
 
         private static void EnsureContinuousHealingDetected()
@@ -162,12 +166,12 @@ namespace KirisameMedTiming.Client.Qm
             if (_continuousHealingChecked)
                 return;
 
-            _continuousHealingChecked = true;
             DetectPlugin(
                 exactGuid: "com.lacyway.ch",
                 normalizedTokens: new[] { "continuoushealing" },
                 out _continuousHealingGuid,
                 out _continuousHealingVersion);
+            _continuousHealingChecked = _continuousHealingGuid != null;
         }
 
         private static void DetectPlugin(

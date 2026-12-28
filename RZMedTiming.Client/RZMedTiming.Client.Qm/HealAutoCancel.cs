@@ -10,11 +10,31 @@ namespace KirisameMedTiming.Client.Qm
     {
         private static ActiveHealthController _subscribed;
         private static Item _item;
+        private static bool _externalAnnounced;
+
+        /// <summary>
+        /// 外部自动取消 mod 有可能比 KMT 晚加载（BepInEx 按加载顺序注册插件），所以检测结果要等到
+        /// 首次治疗调用 Watch() 时才算数。第一次发现它时补打这条 COMPAT 日志，方便确认让位已生效。
+        /// </summary>
+        internal static void AnnounceExternalAutoCancel()
+        {
+            if (_externalAnnounced)
+                return;
+            _externalAnnounced = true;
+            Plugin.LogSource?.LogInfo(
+                $"QuickMeds: COMPAT HealingAutoCancel detected guid={ModEnvironment.AutoCancelGuid} " +
+                $"version={ModEnvironment.AutoCancelVersion}; internal auto-cancel disabled.");
+        }
 
         public static void Watch(Player player, Item item)
         {
             if (!Plugin.AutoCancelWhenDone) { TraceSkip("setting-off"); return; }
-            if (ModEnvironment.IsAutoCancelModInstalled) { TraceSkip("external-mod"); return; }
+            if (ModEnvironment.IsAutoCancelModInstalled)
+            {
+                AnnounceExternalAutoCancel();
+                TraceSkip("external-mod");
+                return;
+            }
             if (!ModEnvironment.IsLocalLivingPlayer(player)) { TraceSkip("not-local-living"); return; }
             if (!Plugin.IsMedicineEnabled(item)) { TraceSkip("medicine-disabled"); return; }
             if (!HealSpeed.IsAutoCancelItem(item)) { TraceSkip("not-autocancel-item"); return; }
