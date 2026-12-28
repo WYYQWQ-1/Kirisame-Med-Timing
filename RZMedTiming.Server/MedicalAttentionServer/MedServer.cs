@@ -604,7 +604,7 @@ public class MedServer(SptLogger<MedServer> logger, TemplateTable templateTable,
 			{
 				item.Properties.MaxHpResource = modConfig.AllInjectors.Uses;
 			}
-			TemplateItem valueOrDefault24 = items.GetValueOrDefault(ItemTpl.DRUGS_MORPHINE_INJECTOR);
+			TemplateItem valueOrDefault24 = items.GetValueOrDefault(ItemTpl.STIM_MORPHINE_INJECTOR);
 			if (valueOrDefault24 != null)
 			{
 				valueOrDefault24.Properties.EffectsDamage[(DamageEffectType)7] = new EffectsDamageProperties

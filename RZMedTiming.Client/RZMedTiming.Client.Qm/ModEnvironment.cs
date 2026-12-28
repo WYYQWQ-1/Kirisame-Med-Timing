@@ -1,4 +1,4 @@
-using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
 using EFT;
 using System;
 using System.Linq;
@@ -56,7 +56,7 @@ namespace KirisameMedTiming.Client.Qm
                 }
 
                 // Compatibility fallback for older/different dedicated-client packaging.
-                _isHeadless = Chainloader.PluginInfos.Keys
+                _isHeadless = IL2CPPChainloader.Instance.Plugins.Keys
                     .Any(guid => guid.IndexOf("headless", StringComparison.OrdinalIgnoreCase) >= 0);
 
                 return _isHeadless.Value;
@@ -72,7 +72,7 @@ namespace KirisameMedTiming.Client.Qm
                 if (_mmgaChecked) return _mmgaGuid;
                 _mmgaChecked = true;
 
-                _mmgaGuid = Chainloader.PluginInfos.Keys
+                _mmgaGuid = IL2CPPChainloader.Instance.Plugins.Keys
                     .FirstOrDefault(guid =>
                         Normalize(guid).IndexOf("makemedsgreatagain", StringComparison.OrdinalIgnoreCase) >= 0);
 
@@ -186,7 +186,7 @@ namespace KirisameMedTiming.Client.Qm
                     .Where(token => !string.IsNullOrEmpty(token))
                     .ToArray();
 
-            foreach (var pair in Chainloader.PluginInfos)
+            foreach (var pair in IL2CPPChainloader.Instance.Plugins)
             {
                 var info = pair.Value;
                 string metadataGuid = info?.Metadata?.GUID;

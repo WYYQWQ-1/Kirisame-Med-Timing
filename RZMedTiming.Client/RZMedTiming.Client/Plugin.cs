@@ -7,15 +7,17 @@ using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using BepInEx.Unity.IL2CPP.Configuration;
 using EFT;
 using KirisameMedTiming.Client.Patches;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace KirisameMedTiming.Client;
 
 [BepInPlugin("com.kirisame.medtiming", "Kirisame Med Timing (Surgery)", Plugin.PluginVersion)]
-public class Plugin : BaseUnityPlugin
+public class Plugin : BasePlugin
 {
 	/// <summary>与 [BepInPlugin] 的 GUID 保持一致（旧值是 com.kirisame.medtiming.client，
 	/// 与实际注册的 GUID 不符，导致 BepInDependency 找不到本插件）。</summary>
@@ -94,7 +96,7 @@ public class Plugin : BaseUnityPlugin
 
 	private static bool _modFolderSearched;
 
-	private void Awake()
+	public override void Load()
 	{
 		//IL_005f: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0069: Expected Obj, but got Unknown
@@ -114,15 +116,15 @@ public class Plugin : BaseUnityPlugin
 		//IL_0300: Expected Obj, but got Unknown
 		//IL_03bf: Unknown result type (might be due to invalid IL or missing references)
 		Instance = this;
-		Log = base.Logger;
+		Log = base.Log;
 		EnableMedAnimSync = base.Config.Bind<bool>("1. 手术动画同步 | Surgery Animation", "启用动画同步 (Enable Animation Sync)", true, "让医疗/手术动画速度与治疗时间同步，避免「治疗已完成、动画还在合包」。\nMatches med/surgery animation speed to the treatment time.");
 		MedAnimSpeedScale = base.Config.Bind<float>("1. 手术动画同步 | Surgery Animation", "基础动画倍率 (Base Animation Speed Scale)", 2f, new ConfigDescription("基础倍率 = 1 / 服务端 config.json 的 medUseTime multiplier。\n例如服务端 0.5（时间减半）这里填 2.0。技能感知校正会在此基础上自动微调。\nBase scale = 1 / server medUseTime multiplier (e.g. server 0.5 -> 2.0).", (AcceptableValueBase)(object)new AcceptableValueRange<float>(0.5f, 8f), Array.Empty<object>()));
 		ServerUseTimeMultiplier = base.Config.Bind<float>("0. 服务端设置 | Server", "使用时间倍率 (Use-Time Multiplier)", 1f, new ConfigDescription("服务端医疗使用时间倍率：0.5=减半(快)、1.0=原版、>1=更慢。在客户端改这里即可，会同步给服务端；手术动画倍率也自动跟随此值。\nServer med use-time multiplier (0.5=half, 1.0=vanilla). Changing it here also updates the server.", (AcceptableValueBase)(object)new AcceptableValueRange<float>(0.1f, 3f), Array.Empty<object>()));
 		ServerSurgicalKitsOnly = base.Config.Bind<bool>("0. 服务端设置 | Server", "仅手术包 (Surgical Kits Only)", true, "只对手术包调整使用时间；注射器/医疗包保持原版。");
 		ServerSurgicalKitMultiplier = base.Config.Bind<float>("0. 服务端设置 | Server", "手术包专属倍率 (Surgical Kit Multiplier)", -1f, new ConfigDescription("手术包单独倍率；-1 = 用上面的全局倍率。", (AcceptableValueBase)(object)new AcceptableValueRange<float>(-1f, 3f), Array.Empty<object>()));
 		ServerKeepMaxHealthPercent = base.Config.Bind<float>("0. 服务端设置 | Server", "手术后保留血量% (Keep Max HP %)", 100f, new ConfigDescription("100 = 手术后完全不掉血量。", (AcceptableValueBase)(object)new AcceptableValueRange<float>(1f, 100f), Array.Empty<object>()));
-		ServerKeepMaxHealth = base.Config.Bind<bool>("0. 服务端设置 | Server", "手术后保留血量上限 (Keep Max HP after surgery)", true, "手术后【不掉血量上限】的独立开关。\n关掉 = 完全按原版逻辑：手术后该肢体血量上限会掉。\nMaster switch for keeping max HP after surgery. Off = vanilla (max HP drops after surgery).");
-		ServerDrugBuffMultiplier = base.Config.Bind<float>("0. 服务端设置 | Server", "药物时长倍率 (Drug Buff x)", 2f, new ConfigDescription("药物正面效果（止痛/抗辐射等）持续时间倍率。", (AcceptableValueBase)(object)new AcceptableValueRange<float>(0.1f, 20f), Array.Empty<object>()));
+		ServerKeepMaxHealth = base.Config.Bind<bool>("0. 服务端设置 | Server", "手术后保留血量上限 (Keep Max HP after surgery)", false, "手术后【不掉血量上限】的独立开关。\n关掉 = 完全按原版逻辑：手术后该肢体血量上限会掉。\nMaster switch for keeping max HP after surgery. Off = vanilla (max HP drops after surgery).");
+		ServerDrugBuffMultiplier = base.Config.Bind<float>("0. 服务端设置 | Server", "药物时长倍率 (Drug Buff x)", 1f, new ConfigDescription("药物正面效果（止痛/抗辐射等）持续时间倍率。", (AcceptableValueBase)(object)new AcceptableValueRange<float>(0.1f, 20f), Array.Empty<object>()));
 		ItemOverridesJson = base.Config.Bind<string>("0. 服务端设置 | Server", "逐物品覆盖JSON (Per-Item Overrides)", "", "按物品 id 覆盖任意物品（含 mod 物品），例如：\n{\"5d02778e86f774203e7dedbe\":{\"hpResource\":10,\"useTimeMultiplier\":0.8},\n \"你的mod物品id\":{\"hpResource\":5,\"uses\":3,\"duration\":300}}\n可用字段：useTimeMultiplier / hpResource / hpResourceRate / duration / uses。留空=不用。");
 		CategoryOverridesJson = base.Config.Bind<string>("0. 服务端设置 | Server", "分类覆盖JSON (Category Overrides)", "", "按分类覆盖所有该类物品（含 mod 物品），例如：\n{\"injectors\":{\"enable\":true,\"uses\":4},\"pills\":{\"enable\":true,\"duration\":600}}\n可用分类：allMedical / injectors / pills / medkits。留空=不用。");
 		InjectorBuffsJson = base.Config.Bind<string>("0. 服务端设置 | Server", "注射器逐条覆盖JSON (Injector Buffs Overrides)", "", "由【医疗物品编辑器·注射器栏】自动写入；一般不用手改。\n格式：{\"物品id\":[{\"t\":\"buff类型\",\"d\":时长秒,\"p\":1}]}。留空=不用。");
@@ -132,11 +134,11 @@ public class Plugin : BaseUnityPlugin
 		SurgerySpeedBonusManual = base.Config.Bind<float>("1. 手术动画同步 | Surgery Animation", "手术速度加成-手动 (Surgery Speed Bonus, Manual)", -1f, new ConfigDescription("-1 = 自动读取玩家「手术」技能的当前加成；若自动读取失败或想固定，就填具体数字（0.4 = 满级 +40%）。\n-1 = auto-read the player's Surgery skill bonus; or set an explicit value (0.4 = maxed).", (AcceptableValueBase)(object)new AcceptableValueRange<float>(-1f, 1f), Array.Empty<object>()));
 		ExtraAnimScaleBig = base.Config.Bind<float>("1. 手术动画同步 | Surgery Animation", "大手术包额外倍率 (Extra Scale - Big Kits)", 1f, new ConfigDescription("大手术包(Surv12 等)在自动结果上再乘的微调倍数。默认 1.0。\nExtra scale for large surgery kits, default 1.0.", (AcceptableValueBase)(object)new AcceptableValueRange<float>(0.5f, 2f), Array.Empty<object>()));
 		ExtraAnimScaleSmall = base.Config.Bind<float>("1. 手术动画同步 | Surgery Animation", "小手术包额外倍率 (Extra Scale - Small Kits)", 0.96f, new ConfigDescription("小手术包(CMS 等)在自动结果上再乘的微调倍数。默认 1.0；小包略有不同步就调这里。\nExtra scale for small surgery kits, default 1.0.", (AcceptableValueBase)(object)new AcceptableValueRange<float>(0.5f, 2f), Array.Empty<object>()));
-		EnableBatchSurgery = base.Config.Bind<bool>("2. 批量手术 | Batch Surgery", "启用批量手术 (Enable Batch Surgery)", true, "启用后：使用手术包（CMS / Surv12 / Sanitar）时，一次使用依次治疗所有残疾肢体，每个肢体消耗 1 点耐久。\nOne use of a surgical kit treats ALL blacked-out limbs (1 durability per limb).");
+		EnableBatchSurgery = base.Config.Bind<bool>("2. 批量手术 | Batch Surgery", "启用批量手术 (Enable Batch Surgery)", false, "启用后：使用手术包（CMS / Surv12 / Sanitar）时，一次使用依次治疗所有残疾肢体，每个肢体消耗 1 点耐久。\nOne use of a surgical kit treats ALL blacked-out limbs (1 durability per limb).");
 		RefundSurgeryOnCancel = base.Config.Bind<bool>("2. 批量手术 | Batch Surgery", "取消也退耐久 (Refund Durability On Cancel)", false, "默认关闭 = 保持原版行为。开启后：手术在「一个肢体都没治好」的情况下被右键取消 / 移动打断时，把原版扣掉的 1 点耐久退还给你（只影响被中断的手术）。\nOff (vanilla). When on, a surgery cancelled before healing anything refunds the 1 durability the base game consumed.");
-		SprintWhileUsingMeds = base.Config.Bind<bool>("3. 移动限制 | Movement", "用药时可奔跑 (Sprint While Using Meds)", true, new ConfigDescription("用绷带/医疗包/药片/止痛时允许奔跑。手术包/夹板另有开关。\nRun while using bandages, medkits and pills.", null, new KirisameMedTiming.Client.Qm.ConfigurationManagerAttributes { Order = 3 }));
-		WalkWhileUsingSurgery = base.Config.Bind<bool>("3. 移动限制 | Movement", "手术/夹板时可走路 (Walk While Using Splints or Surgery Kits)", true, new ConfigDescription("做手术或上夹板时允许移动，而不是全程站定。\nMove while splinting or doing surgery.", null, new KirisameMedTiming.Client.Qm.ConfigurationManagerAttributes { Order = 2 }));
-		SprintWhileUsingSurgery = base.Config.Bind<bool>("3. 移动限制 | Movement", "手术/夹板时可冲刺 (Sprint While Using Splints or Surgery Kits)", true, new ConfigDescription("做手术/上夹板时允许奔跑（需先开上面的‘可走路’）。\nRun while splinting or doing surgery (requires the walk setting above).", null, new KirisameMedTiming.Client.Qm.ConfigurationManagerAttributes { Order = 1 }));
+		SprintWhileUsingMeds = base.Config.Bind<bool>("3. 移动限制 | Movement", "用药时可奔跑 (Sprint While Using Meds)", false, new ConfigDescription("用绷带/医疗包/药片/止痛时允许奔跑。手术包/夹板另有开关。\nRun while using bandages, medkits and pills.", null, new KirisameMedTiming.Client.Qm.ConfigurationManagerAttributes { Order = 3 }));
+		WalkWhileUsingSurgery = base.Config.Bind<bool>("3. 移动限制 | Movement", "手术/夹板时可走路 (Walk While Using Splints or Surgery Kits)", false, new ConfigDescription("做手术或上夹板时允许移动，而不是全程站定。\nMove while splinting or doing surgery.", null, new KirisameMedTiming.Client.Qm.ConfigurationManagerAttributes { Order = 2 }));
+		SprintWhileUsingSurgery = base.Config.Bind<bool>("3. 移动限制 | Movement", "手术/夹板时可冲刺 (Sprint While Using Splints or Surgery Kits)", false, new ConfigDescription("做手术/上夹板时允许奔跑（需先开上面的‘可走路’）。\nRun while splinting or doing surgery (requires the walk setting above).", null, new KirisameMedTiming.Client.Qm.ConfigurationManagerAttributes { Order = 1 }));
 		AutoCancelHealWhenFull = base.Config.Bind<bool>("4. 治疗 | Healing", "部位满血后自动取消 (Auto-cancel when part is full)", true, "治疗的部位一旦满血就立刻结束这次治疗（不再把剩下的动画跑完）；\n断骨/夹板不取消；流血或资源耗尽按原逻辑处理。\nStop the heal the moment the treated body part is full.");
 		EditorHotkey = base.Config.Bind<KeyboardShortcut>("0. 服务端设置 | Server", "打开编辑器的按键 (Editor Hotkey)", new KeyboardShortcut((KeyCode)288, Array.Empty<KeyCode>()), "游戏内按此键打开【医疗物品编辑器】：自动扫描所有医疗物品（含 mod），可视化填数字修改。\nPress this key in-game to open the Medical Item Editor.");
 		DebugLog = base.Config.Bind<bool>("5. 调试 | Debug", "输出调试日志 (Debug Logging)", false, "排查问题时开启。\nEnable verbose logging for troubleshooting.");
@@ -197,10 +199,8 @@ public class Plugin : BaseUnityPlugin
 		{
 			((ModulePatch)new MedsOpFinishPatch()).Enable();
 		});
-		TryEnable("MedsOpReset", () =>
-		{
-			((ModulePatch)new MedsOpResetPatch()).Enable();
-		});
+		// SPT 5.0：MedsInHandsOperation.Reset 与 Recorder/Grenade 共享原生体（RVA 0x7C7DA0），不再打补丁；
+		// Finish / HideWeaponComplete / RemoveWithDelay.MoveNext 已覆盖本地收尾路径。
 		TryEnable("MedsOpRemove", () =>
 		{
 			((ModulePatch)new MedsOpRemovePatch()).Enable();
@@ -239,8 +239,7 @@ public class Plugin : BaseUnityPlugin
 		{
 			try
 			{
-				KirisameMedTiming.Client.Qm.Plugin.Init(base.Config, base.Logger);
-				StartCoroutine(KirisameMedTiming.Client.Qm.Plugin.BindMedicineSettingsWhenReady());
+				KirisameMedTiming.Client.Qm.Plugin.Init(base.Config, base.Log);
 				KirisameMedTiming.Client.Qm.Plugin.EnableAdaptiveOnly();
 			}
 			catch (Exception ex)
@@ -248,17 +247,36 @@ public class Plugin : BaseUnityPlugin
 				Log.LogError((object)("[KirisameMedTiming] QuickMeds subsystem init failed: " + ex));
 			}
 		}
-		Log.LogInfo((object)("[KirisameMedTiming] Client plugin " + PluginVersion + "-" + BuildTag + " loaded — SPT 4.1 edition " + $"(animSync: {EnableMedAnimSync.Value}, kitOnly: {SurgicalKitOnly.Value}, " + $"base: {MedAnimSpeedScale.Value}, skillAware: {SkillAwareSurgerySync.Value}, " + $"extraBig: {ExtraAnimScaleBig.Value}, extraSmall: {ExtraAnimScaleSmall.Value}, batchSurgery: {EnableBatchSurgery.Value})"));
+		Log.LogInfo((object)("[KirisameMedTiming] Client plugin " + PluginVersion + "-" + BuildTag + " loaded — SPT 5.0 edition " + $"(animSync: {EnableMedAnimSync.Value}, kitOnly: {SurgicalKitOnly.Value}, " + $"base: {MedAnimSpeedScale.Value}, skillAware: {SkillAwareSurgerySync.Value}, " + $"extraBig: {ExtraAnimScaleBig.Value}, extraSmall: {ExtraAnimScaleSmall.Value}, batchSurgery: {EnableBatchSurgery.Value})"));
 		if (!string.IsNullOrEmpty(BuildTag))
 		{
-			Log.LogInfo((object)("[KirisameMedTiming] TRACE BUILD ACTIVE — look for [KMTTRACE] lines; this build also scales the MedEffect start delay"));
+			if (KirisameMedTiming.Client.Diag.MedTrace.Enabled)
+			{
+				Log.LogInfo((object)("[KirisameMedTiming] TRACE BUILD ACTIVE — look for [KMTTRACE] lines; this build also scales the MedEffect start delay"));
+			}
+			else
+			{
+				Log.LogInfo((object)("[KirisameMedTiming] TRACE BUILD present but OFF — enable 【5. 调试 | Debug】→ 输出调试日志 to get [KMTTRACE] lines"));
+			}
+		}
+		try
+		{
+			AddComponent<ClientHost>();
+		}
+		catch (Exception ex)
+		{
+			Log.LogError("[KirisameMedTiming] Failed to create ClientHost: " + ex);
 		}
 	}
 
-	private void Update()
+	public override bool Unload()
 	{
-		//IL_0005: Unknown result type (might be due to invalid IL or missing references)
-		//IL_000a: Unknown result type (might be due to invalid IL or missing references)
+		try { KirisameMedTiming.Client.Qm.Plugin.Shutdown(); } catch { }
+		return true;
+	}
+
+	internal static void Tick()
+	{
 		try
 		{
 			KeyboardShortcut value = EditorHotkey.Value;
@@ -275,15 +293,19 @@ public class Plugin : BaseUnityPlugin
 			// 动画速度复核（0.25s 节流，内部各自判断路径/会话）
 			KirisameMedTiming.Client.Qm.HealSpeed.Tick();
 			KirisameMedTiming.Client.Patches.MedAnimatorSpeed.Tick();
+			KirisameMedTiming.Client.Qm.Plugin.TryBindMedicineSettingsWhenReady();
 			// 诊断构建：1Hz 状态采样（[KMTTRACE] SAMPLE）
-			KirisameMedTiming.Client.Diag.MedTrace.SampleTick();
+			if (KirisameMedTiming.Client.Diag.MedTrace.Enabled)
+			{
+				KirisameMedTiming.Client.Diag.MedTrace.SampleTick();
+			}
 		}
 		catch
 		{
 		}
 	}
 
-	private void OnGUI()
+	internal static void OnGui()
 	{
 		try
 		{
@@ -293,7 +315,6 @@ public class Plugin : BaseUnityPlugin
 		{
 		}
 	}
-
 
 	/// <summary>
 	/// SkillsExtended 兼容：它的 FirstAid 会缩短实际治疗时长（× (1 - FirstAidItemSpeedBuff)）。

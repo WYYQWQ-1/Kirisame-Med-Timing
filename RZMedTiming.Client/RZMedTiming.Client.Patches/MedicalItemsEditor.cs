@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using BepInEx.Configuration;
+using BepInEx.Unity.IL2CPP.Configuration;
 using EFT;
 using UnityEngine;
 

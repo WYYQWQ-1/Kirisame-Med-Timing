@@ -311,30 +311,47 @@ namespace KirisameMedTiming.Client.Qm
                     item => item != null && ClassifyMedicineTemplate(item.Template) == MedicineGroup.Injectors);
         }
 
-        public static IEnumerator BindMedicineSettingsWhenReady()
-        {
-            // ItemFactory is not available when BepInEx loads QuickMeds. Wait on the main thread
-            // without touching player/raid state. This also makes the list include client-side
-            // custom medicine templates loaded into the real ItemFactory.
-            while (!Singleton<ItemFactory>.Instantiated)
-                yield return new WaitForSecondsRealtime(0.5f);
+        private static float _nextBindTry;
 
-            // Instantiated can become true before templates are fully populated.
-            while (Singleton<ItemFactory>.Instance?.ItemTemplates == null ||
-                   Singleton<ItemFactory>.Instance.ItemTemplates.Count == 0)
-            {
-                yield return new WaitForSecondsRealtime(0.25f);
-            }
+        /// <summary>
+        /// SPT 5.0/IL2CPP：BasePlugin 不是 MonoBehaviour，不能直接 StartCoroutine。
+        /// 由 ClientHost.Update 每帧调用（内部 0.5s 节流），等 ItemFactory 就绪后绑定逐药品开关。
+        /// </summary>
+        public static void TryBindMedicineSettingsWhenReady()
+        {
+            if (_medicineCatalogBound)
+                return;
+
+            float now = UnityEngine.Time.unscaledTime;
+            if (now < _nextBindTry)
+                return;
+            _nextBindTry = now + 0.5f;
 
             try
             {
+                if (!Comfort.Common.Singleton<ItemFactory>.Instantiated)
+                    return;
+
+                var factory = Comfort.Common.Singleton<ItemFactory>.Instance;
+                if (factory?.ItemTemplates == null || factory.ItemTemplates.Count == 0)
+                    return;
+
                 BindMedicineTemplateSettings();
             }
             catch (Exception ex)
             {
-                LogSource.LogError(
+                _nextBindTry = now + 5f;
+                LogSource?.LogError(
                     "QuickMeds: could not build per-medicine F12 settings. Runtime type fallbacks remain active.\n" + ex);
             }
+        }
+
+        /// <summary>插件卸载/场景销毁时清理静态状态。</summary>
+        public static void Shutdown()
+        {
+            try { HealSpeed.ForceClear("shutdown"); } catch { }
+            _patchesEnabled = false;
+            _medicineCatalogBound = false;
         }
 
         private static void BindMedicineTemplateSettings()
@@ -635,9 +652,8 @@ namespace KirisameMedTiming.Client.Qm
             }
 
             bool finishPatch = TryEnable("healing finished", new HealingFinishedPatch());
-            bool resetPatch = TryEnable("healing reset", new HealingResetPatch());
             bool removePatch = TryEnable("healing removed", new HealingRemovedPatch());
-            _teardownPatchesApplied = finishPatch && resetPatch && removePatch;
+            _teardownPatchesApplied = finishPatch && removePatch;
 
             _healSessionPatchApplied = TryEnable("heal session tracking", new HealSpeedPatch());
             _effectCapturePatchApplied = TryEnable("heal effect capture", new DoMedEffectPatch());
@@ -667,7 +683,7 @@ namespace KirisameMedTiming.Client.Qm
             _patchesEnabled = true;
         }
 
-        private static bool TryEnable(string description, SPT.Reflection.Patching.ModulePatch patch)
+        private static bool TryEnable(string description, SPTushonka.Reflection.Patching.ModulePatch patch)
         {
             try
             {

@@ -2,7 +2,7 @@ using EFT;
 using EFT.HealthSystem;
 using EFT.InventoryLogic;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -28,9 +28,6 @@ namespace KirisameMedTiming.Client.Qm
         private const float Epsilon = 0.001f;
         private const float MinMultiplier = 0.25f;
         private const float MaxMultiplier = 2.5f;
-
-        private static readonly FieldInfo OperationControllerField =
-            AccessTools.Field(typeof(Player.MedsController.MedsInHandsOperation), "_controller");
 
         private static Player _ownerPlayer;
         private static Player.MedsController _controller;
@@ -758,8 +755,16 @@ namespace KirisameMedTiming.Client.Qm
 
             foreach (var candidate in health.GetAllActiveEffects())
             {
-                if (ReferenceEquals(candidate, effect))
+                // SPT 5.0 / IL2CPP: IHealthEffect 是接口，ReferenceEquals 比较的是临时托管代理；
+                // 必须比较原生对象指针才可靠。两者都是 interop 包装对象（Il2CppObjectBase）。
+                if (candidate == null || effect == null)
+                    continue;
+                if (candidate is Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase candidateObj
+                    && effect is Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase effectObj
+                    && candidateObj.Pointer == effectObj.Pointer)
+                {
                     return true;
+                }
             }
 
             return false;
@@ -989,9 +994,9 @@ namespace KirisameMedTiming.Client.Qm
         public static Player.MedsController GetOperationController(
             Player.MedsController.MedsInHandsOperation operation)
         {
-            return operation == null
-                ? null
-                : OperationControllerField?.GetValue(operation) as Player.MedsController;
+            // SPT 5.0 / IL2CPP: interop 把原生字段暴露成属性；AccessTools.Field("_controller") 返回 null，
+            // 直接读生成的 _controller 属性。
+            return operation == null ? null : operation._controller;
         }
 
         private static float _lastTick;
@@ -1059,6 +1064,11 @@ namespace KirisameMedTiming.Client.Qm
             {
                 Debug("TICK failed: " + ex.Message);
             }
+        }
+
+        public static void ForceClear(string reason)
+        {
+            try { ClearInternal(reason); } catch { }
         }
 
         public static void ClearIfOwner(Player.MedsController controller, string reason, bool restoreAnimator = true)
@@ -1189,9 +1199,6 @@ namespace KirisameMedTiming.Client.Qm
     /// </summary>
     internal class HealSpeedPatch : ModulePatch
     {
-        private static readonly FieldInfo PlayerField =
-            AccessTools.Field(typeof(Player.ItemHandsController), "_player");
-
         protected override MethodBase GetTargetMethod()
         {
             return AccessTools.DeclaredMethod(
@@ -1205,7 +1212,8 @@ namespace KirisameMedTiming.Client.Qm
             try
             {
                 var controller = HealSpeed.GetOperationController(__instance);
-                var player = controller == null ? null : PlayerField?.GetValue(controller) as Player;
+                // SPT 5.0 / IL2CPP: ItemHandsController._player 是 interop 属性（不是 CLR 字段），直接读。
+                var player = controller == null ? null : controller._player;
                 HealSpeed.Begin(player, controller);
             }
             catch (Exception ex)

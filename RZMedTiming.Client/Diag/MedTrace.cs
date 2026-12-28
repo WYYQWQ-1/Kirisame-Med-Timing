@@ -5,7 +5,7 @@ using Comfort.Common;
 using EFT;
 using EFT.HealthSystem;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace KirisameMedTiming.Client.Diag
 {
@@ -33,6 +33,21 @@ namespace KirisameMedTiming.Client.Diag
         /// <summary>最近一次「本地玩家」的用药操作实例。
         /// 不能用 MedsOpTeardown.CurrentOperation：那个字段会被 bot / Fika 远端的操作覆盖。</summary>
         private static object _localOperation;
+
+        internal static bool Enabled
+        {
+            get
+            {
+                try
+                {
+                    return KirisameMedTiming.Client.Plugin.DebugLog?.Value ?? false;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
 
         internal static float Now => UnityEngine.Time.realtimeSinceStartup;
 
@@ -65,6 +80,8 @@ namespace KirisameMedTiming.Client.Diag
         {
             try
             {
+                if (!Enabled)
+                    return false;
                 float now = Now;
                 lock (Gate)
                 {
@@ -84,7 +101,9 @@ namespace KirisameMedTiming.Client.Diag
         {
             try
             {
-                KirisameMedTiming.Client.Plugin.Log?.LogInfo($"{Tag} t={Now:0.000} use={_use,2} | {tag} {msg}");
+                if (!Enabled)
+                    return;
+                KirisameMedTiming.Client.Plugin.Log?.LogInfo($"{Tag} t={Now:0.000} use={_use} | {tag} {msg}");
             }
             catch
             {
@@ -104,12 +123,13 @@ namespace KirisameMedTiming.Client.Diag
             {
                 if (operation == null)
                     return -1;
-                FieldInfo f = AccessTools.Field(operation.GetType(), "_bodyPartQueue");
-                object q = f?.GetValue(operation);
-                if (q == null)
-                    return -1;
-                PropertyInfo c = q.GetType().GetProperty("Count");
-                return c != null ? (int)c.GetValue(q) : -1;
+                // SPT 5.0 / IL2CPP: _bodyPartQueue 是 interop 属性（FieldAccessor），直接读。
+                if (operation is Player.MedsController.MedsInHandsOperation op)
+                {
+                    var queue = op._bodyPartQueue;
+                    return queue != null ? queue.Count : -1;
+                }
+                return -1;
             }
             catch
             {
@@ -146,6 +166,8 @@ namespace KirisameMedTiming.Client.Diag
         {
             try
             {
+                if (!Enabled)
+                    return;
                 float now = Now;
 
                 string hands = "none";
@@ -206,7 +228,8 @@ namespace KirisameMedTiming.Client.Diag
             return AccessTools.Method(
                 typeof(Player.MedsController),
                 "Spawn",
-                new[] { typeof(float), typeof(Action) },
+                // SPT 5.0 / IL2CPP: 回调参数是 Il2CppSystem.Action，不是 System.Action。
+                new[] { typeof(float), typeof(Il2CppSystem.Action) },
                 null);
         }
 
@@ -215,6 +238,8 @@ namespace KirisameMedTiming.Client.Diag
         {
             try
             {
+                if (!MedTrace.Enabled)
+                    return;
                 var owner = KirisameMedTiming.Client.Patches.MedsUseProbePatch.GetPlayer(__instance);
                 if (owner == null || !owner.IsYourPlayer)
                     return;
@@ -249,6 +274,8 @@ namespace KirisameMedTiming.Client.Diag
         {
             try
             {
+                if (!MedTrace.Enabled)
+                    return;
                 var controller = KirisameMedTiming.Client.Qm.HealSpeed.GetOperationController(__instance);
                 var owner = controller == null ? null : KirisameMedTiming.Client.Patches.MedsUseProbePatch.GetPlayer(controller);
                 if (owner == null || !owner.IsYourPlayer)
@@ -280,6 +307,8 @@ namespace KirisameMedTiming.Client.Diag
         {
             try
             {
+                if (!MedTrace.Enabled)
+                    return;
                 var controller = KirisameMedTiming.Client.Qm.HealSpeed.GetOperationController(__instance);
                 var owner = controller == null ? null : KirisameMedTiming.Client.Patches.MedsUseProbePatch.GetPlayer(controller);
                 if (owner == null || !owner.IsYourPlayer)

@@ -2,7 +2,7 @@ using System;
 using System.Reflection;
 using BepInEx.Logging;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace KirisameMedTiming.Client.Patches;
 

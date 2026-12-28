@@ -4,7 +4,7 @@ using System.Reflection;
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace KirisameMedTiming.Client.Patches;
 
@@ -24,7 +24,7 @@ internal class HealingMovementPatch : ModulePatch
 	}
 
 	[PatchPrefix]
-	private static bool Prefix(EPhysicalCondition c, bool val, ref bool __result, Player ____player)
+	private static bool Prefix(MovementContext __instance, EPhysicalCondition c, bool val, ref bool __result)
 	{
 		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0006: Invalid comparison between Unknown and I4
@@ -36,7 +36,9 @@ internal class HealingMovementPatch : ModulePatch
 		{
 			return true;
 		}
-		if (!ModEnvironment.IsLocalLivingPlayer(____player))
+		// SPT 5.0 / IL2CPP: MovementContext._player 是 interop 属性，Harmony 的 ____player 注入会失效。
+		Player player = __instance?._player;
+		if (!ModEnvironment.IsLocalLivingPlayer(player))
 		{
 			return true;
 		}
@@ -44,7 +46,7 @@ internal class HealingMovementPatch : ModulePatch
 		{
 			return true;
 		}
-		bool flag = IsSurgeryOrSplint(____player);
+		bool flag = IsSurgeryOrSplint(player);
 		if ((int)c == 256)
 		{
 			if (Plugin.WalkWhileUsingSurgery.Value)

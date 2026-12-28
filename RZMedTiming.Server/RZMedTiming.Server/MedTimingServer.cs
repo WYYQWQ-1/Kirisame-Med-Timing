@@ -18,6 +18,7 @@ using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Enums;
 using SPTarkov.Server.Core.Models.Spt.Tables;
+using SPTarkov.Server.Core.Models.Spt.Tables.Globals;
 
 namespace KirisameMedTiming.Server;
 
@@ -79,7 +80,8 @@ public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHe
 	private void Execute()
 	{
 		string absolutePathToModFolder = modHelper.GetAbsolutePathToModFolder(Assembly.GetExecutingAssembly());
-		MedTimingConfig medTimingConfig = modHelper.GetJsonDataFromFile<MedTimingConfig>(absolutePathToModFolder, "config.json") ?? new MedTimingConfig();
+		string configPath = Path.Combine(absolutePathToModFolder, "config.json");
+		MedTimingConfig medTimingConfig = (File.Exists(configPath) ? (modHelper.GetJsonDataFromFile<MedTimingConfig>(absolutePathToModFolder, "config.json") ?? new MedTimingConfig()) : new MedTimingConfig());
 		Dictionary<MongoId, TemplateItem> items = templateTable.Items;
 		Dictionary<MongoId, CategorySettings> table = LoadClientOverrides(absolutePathToModFolder, medTimingConfig);
 		if (medTimingConfig.Surgery.Enabled)
@@ -428,18 +430,18 @@ public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHe
 		}
 		else
 		{
-			Health health = configuration.Health;
+			HealthGlobals health = configuration.Health;
 			if (health == null)
 			{
 				obj = null;
 			}
 			else
 			{
-				Effects effects = health.Effects;
+				HealthEffects effects = health.Effects;
 				obj = ((effects != null) ? effects.Stimulator : null);
 			}
 		}
-		Stimulator val = (Stimulator)obj;
+		StimulatorSettings val = (StimulatorSettings)obj;
 		if (((val != null) ? val.Buffs : null) == null)
 		{
 			return;
@@ -457,7 +459,7 @@ public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHe
 			{
 				continue;
 			}
-			foreach (Buff item2 in value3)
+			foreach (StimulatorBuff item2 in value3)
 			{
 				if (item2 == null || item2.Duration <= 0.0)
 				{
@@ -518,18 +520,18 @@ public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHe
 		}
 		else
 		{
-			Health health = configuration.Health;
+			HealthGlobals health = configuration.Health;
 			if (health == null)
 			{
 				obj = null;
 			}
 			else
 			{
-				Effects effects = health.Effects;
+				HealthEffects effects = health.Effects;
 				obj = ((effects != null) ? effects.Stimulator : null);
 			}
 		}
-		Stimulator val = (Stimulator)obj;
+		StimulatorSettings val = (StimulatorSettings)obj;
 		if (((val != null) ? val.Buffs : null) == null)
 		{
 			return;
@@ -542,10 +544,11 @@ public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHe
 				continue;
 			}
 			string stimulatorBuffs = value.Properties.StimulatorBuffs;
-			if (string.IsNullOrEmpty(stimulatorBuffs) || !val.Buffs.TryGetValue(stimulatorBuffs, out var value2) || value2 == null || !(value2 is IList list))
+			if (string.IsNullOrEmpty(stimulatorBuffs) || !val.Buffs.TryGetValue(stimulatorBuffs, out var value2) || value2 == null)
 			{
 				continue;
 			}
+			IList list = value2;
 			List<object> list2 = new List<object>();
 			foreach (object item in list)
 			{
@@ -670,18 +673,18 @@ public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHe
 			}
 			else
 			{
-				Health health = configuration.Health;
+				HealthGlobals health = configuration.Health;
 				if (health == null)
 				{
 					obj = null;
 				}
 				else
 				{
-					Effects effects = health.Effects;
+					HealthEffects effects = health.Effects;
 					obj = ((effects != null) ? effects.Stimulator : null);
 				}
 			}
-			Dictionary<string, IEnumerable<Buff>> dictionary = ((obj != null) ? ((Stimulator)obj).Buffs : null);
+			Dictionary<string, List<StimulatorBuff>> dictionary = ((obj != null) ? ((StimulatorSettings)obj).Buffs : null);
 			if (dictionary == null)
 			{
 				return;
@@ -711,7 +714,7 @@ public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHe
 				num++;
 				stringBuilder.Append('"').Append(((object)value5.Id/*cast due to constrained. prefix*/).ToString()).Append("\":[");
 				bool flag2 = true;
-				foreach (Buff item in value)
+				foreach (StimulatorBuff item in value)
 				{
 					if (item != null)
 					{
@@ -1001,7 +1004,7 @@ public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHe
 			{
 				if (!dictionary.TryGetValue((DamageEffectType)8, out var value) || value == null)
 				{
-					value = (dictionary[(DamageEffectType)8] = new EffectsDamageProperties());
+					value = (dictionary[(DamageEffectType)8] = new EffectsDamageProperties { Delay = 0, Duration = 0 });
 				}
 				value.HealthPenaltyMin = cfg.KeepMaxHealthPercent;
 				value.HealthPenaltyMax = cfg.KeepMaxHealthPercent;
@@ -1093,31 +1096,31 @@ public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHe
 		}
 		else
 		{
-			Health health = configuration.Health;
+			HealthGlobals health = configuration.Health;
 			if (health == null)
 			{
 				obj = null;
 			}
 			else
 			{
-				Effects effects = health.Effects;
+				HealthEffects effects = health.Effects;
 				obj = ((effects != null) ? effects.Stimulator : null);
 			}
 		}
-		Stimulator val = (Stimulator)obj;
+		StimulatorSettings val = (StimulatorSettings)obj;
 		if (((val != null) ? val.Buffs : null) == null)
 		{
 			logger.Warning("[KirisameMedTiming] Stimulator buffs not found in globals, skipping", (Exception)null);
 			return;
 		}
 		int num3 = 0;
-		foreach (IEnumerable<Buff> value3 in val.Buffs.Values)
+		foreach (List<StimulatorBuff> value3 in val.Buffs.Values)
 		{
 			if (value3 == null)
 			{
 				continue;
 			}
-			foreach (Buff item2 in value3)
+			foreach (StimulatorBuff item2 in value3)
 			{
 				if (item2 != null && !(item2.Duration <= 0.0) && PositiveBuffTypes.Contains(item2.BuffType))
 				{

@@ -14,8 +14,6 @@ internal static class MedAnimatorSpeed
 
 	public static bool InSurgery;
 
-	private static FieldInfo? _animatorField;
-
 	// 混血版(C)：缓存“原版技能同步”的基准值，移动变化时再乘自适应倍率实时重写。
 	private static float _lastBase = 1f;
 	private static bool _lastIsSurgicalKit;
@@ -221,11 +219,13 @@ internal static class MedAnimatorSpeed
 
 	private static object? GetAnimator(object controller)
 	{
-		if ((object)_animatorField == null)
+		// SPT 5.0 / IL2CPP: interop 里 _firearmsAnimator 是属性（FieldAccessor），
+		// AccessTools.Field(...) 返回 null → 手术动画速度永远写不进去。直接读属性。
+		if (controller is Player.MedsController meds)
 		{
-			_animatorField = AccessTools.Field(controller.GetType(), "_firearmsAnimator");
+			return meds._firearmsAnimator;
 		}
-		return _animatorField?.GetValue(controller);
+		return null;
 	}
 
 	/// <summary>

@@ -1,7 +1,7 @@
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Reflection;
 
@@ -15,14 +15,17 @@ namespace KirisameMedTiming.Client.Qm
         }
 
         [PatchPrefix]
-        private static bool Prefix(EPhysicalCondition c, bool val, ref bool __result, Player ____player)
+        private static bool Prefix(MovementContext __instance, EPhysicalCondition c, bool val, ref bool __result)
         {
             try
             {
                 if (c != EPhysicalCondition.UsingMeds && c != EPhysicalCondition.HealingLegs)
                     return true;
 
-                if (!ModEnvironment.IsLocalLivingPlayer(____player))
+                // SPT 5.0 / IL2CPP: MovementContext._player 是 interop 属性（不再是 CLR 字段），
+                // Harmony 的 ____player 字段注入会失效；直接从 __instance 上取。
+                Player player = __instance?._player;
+                if (!ModEnvironment.IsLocalLivingPlayer(player))
                     return true;
 
                 // Clears must always pass through. Blocking them can leave the player stuck in the
@@ -32,19 +35,19 @@ namespace KirisameMedTiming.Client.Qm
 
                 // QuickMeds is scoped to actual medicine items. Food/drink and any exact medicine
                 // disabled in the per-medicine F12 section must keep vanilla physical conditions.
-                if (____player.HandsController is not Player.MedsController liveMeds ||
+                if (player.HandsController is not Player.MedsController liveMeds ||
                     !HealSpeed.IsMedicineItem(liveMeds.Item) ||
                     !Plugin.IsMedicineEnabled(liveMeds.Item))
                 {
                     return true;
                 }
 
-                var usingSurgeryItem = IsSurgeryOrSplint(____player);
+                var usingSurgeryItem = IsSurgeryOrSplint(player);
 
                 if (Plugin.LogHealSpeed)
                 {
                     Plugin.LogSource?.LogInfo(
-                        $"QuickMedsDBG: CONDITION {c} surgeryOrSplint={usingSurgeryItem} {DescribeItem(____player)} " +
+                        $"QuickMedsDBG: CONDITION {c} surgeryOrSplint={usingSurgeryItem} {DescribeItem(player)} " +
                         $"sprintMeds={Plugin.SprintWhileUsingMeds} walkSurgery={Plugin.WalkWhileUsingSurgery} " +
                         $"sprintSurgery={Plugin.SprintWhileUsingSurgery}");
                 }

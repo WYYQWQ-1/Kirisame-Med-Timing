@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Spt.Tables;
+using SPTarkov.Server.Core.Models.Spt.Tables.Globals;
 
 namespace MedicalAttentionServer.Helpers;
 
@@ -35,22 +36,22 @@ public static class BuffHelper
 			}
 			else
 			{
-				Health health = configuration.Health;
+				HealthGlobals health = configuration.Health;
 				if (health == null)
 				{
 					obj = null;
 				}
 				else
 				{
-					Effects effects = health.Effects;
+					HealthEffects effects = health.Effects;
 					obj = ((effects != null) ? effects.Stimulator : null);
 				}
 			}
 		}
-		Dictionary<string, IEnumerable<Buff>> dictionary = ((obj != null) ? ((Stimulator)obj).Buffs : null);
+		Dictionary<string, List<StimulatorBuff>> dictionary = ((obj != null) ? ((StimulatorSettings)obj).Buffs : null);
 		if (dictionary != null && !dictionary.ContainsKey(buffName))
 		{
-			List<Buff> value = JsonSerializer.Deserialize<List<Buff>>(jsonNode.ToJsonString());
+			List<StimulatorBuff> value = JsonSerializer.Deserialize<List<StimulatorBuff>>(jsonNode.ToJsonString());
 			dictionary.Add(buffName, value);
 		}
 	}

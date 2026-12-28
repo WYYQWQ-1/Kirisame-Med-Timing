@@ -7,7 +7,7 @@ using EFT.HealthSystem;
 using EFT.InventoryLogic;
 using HarmonyLib;
 using JsonType;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace KirisameMedTiming.Client.Patches;
@@ -82,19 +82,26 @@ internal class BatchSurgeryPatch : ModulePatch
 
 	protected override MethodBase GetTargetMethod()
 	{
+		// SPT 5.0 / IL2CPP: 生成的方法签名使用 Il2CppSystem.Nullable<EBodyPart>&，不是 System.Nullable<EBodyPart>&。
 		Type[] array = new Type[4]
 		{
 			typeof(Item),
 			typeof(EBodyPart),
 			typeof(bool),
-			typeof(EBodyPart?).MakeByRefType()
+			typeof(Il2CppSystem.Nullable<EBodyPart>).MakeByRefType()
 		};
 		return AccessTools.Method(typeof(BaseHealthController<Effect>), "TryGetBodyPartToApply", array, (Type[])null) ?? AccessTools.Method(typeof(PlayerHealthController), "TryGetBodyPartToApply", array, (Type[])null) ?? throw new InvalidOperationException("[KirisameMedTiming] TryGetBodyPartToApply not found — game version mismatch?");
 	}
 
 	[PatchPostfix]
-	private static void Postfix(PlayerHealthController __instance, Item item, EBodyPart bodyPart, bool fastSearch, ref EBodyPart? damagedBodyPart, ref bool __result)
+	private static void Postfix(BaseHealthController<Effect> __instance, Item item, EBodyPart bodyPart, bool fastSearch, ref Il2CppSystem.Nullable<EBodyPart> damagedBodyPart, ref bool __result)
 	{
+		// SPT 5.0 / IL2CPP: TryGetBodyPartToApply 声明在泛型基类 BaseHealthController<T> 上（泛型共享原生体）。
+		// 只对本地玩家的 PlayerHealthController 生效，其它实例直接放行。
+		if (__instance is not PlayerHealthController playerController)
+		{
+			return;
+		}
 		if (!Plugin.EnableBatchSurgery.Value || fastSearch)
 		{
 			return;
@@ -106,14 +113,14 @@ internal class BatchSurgeryPatch : ModulePatch
 			{
 				Plugin.Log.LogInfo((object)$"[KirisameMedTiming] Batch surgery armed (kit resource: {val.MedKitComponent.HpResource})");
 			}
-			_controller = __instance;
+			_controller = playerController;
 			_kit = val;
 			ArmedResource = (int)val.MedKitComponent.HpResource;
 			RestoredInOp = 0;
 			TriggeredInOp = false;
 			ArmedCount++;
-			((BaseHealthController<Effect>)(object)__instance).BodyPartRestoredEvent -= OnBodyPartRestored;
-			((BaseHealthController<Effect>)(object)__instance).BodyPartRestoredEvent += OnBodyPartRestored;
+			__instance.BodyPartRestoredEvent -= OnBodyPartRestored;
+			__instance.BodyPartRestoredEvent += OnBodyPartRestored;
 		}
 	}
 
@@ -205,8 +212,9 @@ internal class BatchSurgeryPatch : ModulePatch
 		try
 		{
 			HealthEffectsComponent healthEffectsComponent = kit.HealthEffectsComponent;
-			Dictionary<EDamageEffectType, DamageEffectSpecification> dictionary = ((healthEffectsComponent != null) ? healthEffectsComponent.DamageEffects : null);
-			if (dictionary != null && dictionary.TryGetValue((EDamageEffectType)8, out var value) && value != null)
+			var dictionary = ((healthEffectsComponent != null) ? healthEffectsComponent.DamageEffects : null);
+			JsonType.DamageEffectSpecification value;
+			if (dictionary != null && dictionary.TryGetValue((EDamageEffectType)8, out value) && value != null)
 			{
 				float num = value.HealthPenaltyMin;
 				float num2 = value.HealthPenaltyMax;

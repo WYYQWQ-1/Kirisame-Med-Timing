@@ -33,7 +33,7 @@ internal static class HealAutoCancel
 			Unwatch();
 			((BaseHealthController<Effect>)(object)activeHealthController).HealthChangedEvent += OnHealthChanged;
 			_subscribed = activeHealthController;
-			if (Plugin.AutoCancelHealWhenFull.Value)
+			if (Plugin.AutoCancelHealWhenFull.Value && Plugin.DebugLog.Value)
 			{
 				Plugin.Log.LogInfo((object)("[KirisameMedTiming] Auto-cancel: watching heal (item=" + ((item != null) ? item.Name : null) + ")"));
 			}
@@ -60,12 +60,16 @@ internal static class HealAutoCancel
 		//IL_0058: Unknown result type (might be due to invalid IL or missing references)
 		try
 		{
-			if (Plugin.AutoCancelHealWhenFull.Value && (int)damageInfo.DamageType == 256)
+			if (!Plugin.AutoCancelHealWhenFull.Value || (int)damageInfo.DamageType != 256)
 			{
-				ActiveHealthController subscribed = _subscribed;
-				if (subscribed != null && (!((BaseHealthController<Effect>)(object)subscribed).IsBodyPartBroken(bodyPart) || !ItemCanFixFracture()) && ShouldStop(subscribed, bodyPart))
+				return;
+			}
+			ActiveHealthController subscribed = _subscribed;
+			if (subscribed != null && (!((BaseHealthController<Effect>)(object)subscribed).IsBodyPartBroken(bodyPart) || !ItemCanFixFracture()) && ShouldStop(subscribed, bodyPart))
+			{
+				subscribed.RemoveMedEffect();
+				if (Plugin.DebugLog.Value)
 				{
-					subscribed.RemoveMedEffect();
 					Plugin.Log.LogInfo((object)$"[KirisameMedTiming] Auto-cancel: {bodyPart} is full - stopping the heal");
 				}
 			}
@@ -118,8 +122,9 @@ internal static class HealAutoCancel
 	private static bool IsBleeding(ActiveHealthController health, EBodyPart bodyPart)
 	{
 		//IL_0017: Unknown result type (might be due to invalid IL or missing references)
-		Dictionary<EBodyPart, Dictionary<string, float>> dictionary = ((BaseHealthController<Effect>)(object)health).BodyPartEffects?.Effects;
-		if (dictionary == null || !dictionary.TryGetValue(bodyPart, out var value) || value == null)
+		var dictionary = ((BaseHealthController<Effect>)(object)health).BodyPartEffects?.Effects;
+		Il2CppSystem.Collections.Generic.Dictionary<string, float> value;
+		if (dictionary == null || !dictionary.TryGetValue(bodyPart, out value) || value == null)
 		{
 			return false;
 		}
