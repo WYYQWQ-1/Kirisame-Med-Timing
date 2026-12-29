@@ -15,4 +15,7 @@ public class MedTimingConfig
 
 	[JsonPropertyName("categories")]
 	public CategoryConfig Categories { get; set; } = new CategoryConfig();
+
+	[JsonPropertyName("medKitDurability")]
+	public MedKitDurabilitySettings MedKitDurability { get; set; } = new MedKitDurabilitySettings();
 }

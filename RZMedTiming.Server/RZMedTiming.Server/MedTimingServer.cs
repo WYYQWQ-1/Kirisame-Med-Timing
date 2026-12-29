@@ -19,11 +19,12 @@ using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Enums;
 using SPTarkov.Server.Core.Models.Spt.Tables;
 using SPTarkov.Server.Core.Models.Spt.Tables.Globals;
+using SPTarkov.Server.Core.Servers;
 
 namespace KirisameMedTiming.Server;
 
 [Injectable(/*Could not decode attribute arguments.*/)]
-public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHelper, TemplateTable templateTable, GlobalTable globalTable) : IOnLoad
+public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHelper, TemplateTable templateTable, GlobalTable globalTable, SaveServer saveServer) : IOnLoad
 {
 	private sealed class BuffOverride
 	{
@@ -110,6 +111,7 @@ public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHe
 		}
 		ApplyCategoryOverrides(items, medTimingConfig.Categories);
 		ApplyItemOverrides(items, table);
+		InstallMedKitDurabilitySync(medTimingConfig, items, table);
 		ApplyInjectorBuffs(items, table, globalTable);
 		DumpInjectorBuffs(items, globalTable, absolutePathToModFolder);
 		ApplyInjectorBuffOverrides(items, globalTable);
@@ -411,6 +413,29 @@ public class MedTimingServer(ISptLogger<MedTimingServer> logger, ModHelper modHe
 			}
 		}
 		logger.Info($"[KirisameMedTiming] Per-item overrides applied to {num} items", (Exception)null);
+	}
+
+	private void InstallMedKitDurabilitySync(MedTimingConfig cfg, Dictionary<MongoId, TemplateItem> items, Dictionary<MongoId, CategorySettings> table)
+	{
+		try
+		{
+			MedKitDurabilitySettings medKitDurability = cfg.MedKitDurability ?? new MedKitDurabilitySettings();
+			HashSet<MongoId> hashSet = new HashSet<MongoId>();
+			foreach (KeyValuePair<MongoId, CategorySettings> item in table)
+			{
+				CategorySettings value = item.Value;
+				if (value != null && value.Enable && (value.HpResource.HasValue || value.Uses.HasValue) && items.TryGetValue(item.Key, out TemplateItem value2) && (value2?.Properties?.MaxHpResource ?? 0) > 0)
+				{
+					hashSet.Add(item.Key);
+				}
+			}
+			MedKitUpdPatcher.Install(logger, templateTable, hashSet, medKitDurability);
+			MedKitUpdPatcher.SweepProfiles(saveServer);
+		}
+		catch (Exception ex)
+		{
+			logger.Error("[KirisameMedTiming] InstallMedKitDurabilitySync failed: " + ex, (Exception)null);
+		}
 	}
 
 	private void ApplyInjectorBuffs(Dictionary<MongoId, TemplateItem> items, Dictionary<MongoId, CategorySettings> table, GlobalTable globals)

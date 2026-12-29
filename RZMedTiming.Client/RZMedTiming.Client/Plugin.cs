@@ -27,10 +27,10 @@ public class Plugin : BasePlugin
 
 	/// <summary>版本号单一来源：BepInPlugin 和启动横幅都从这里取。
 	/// 必须是合法 System.Version（BepInEx 用 Version.Parse 校验，带 -suffix 会整插件被跳过）。</summary>
-	public const string PluginVersion = "1.1.7";
+	public const string PluginVersion = "1.1.8";
 
 	/// <summary>构建标记：只进日志，不进 [BepInPlugin] 版本号。</summary>
-	public const string BuildTag = "dtrace4";
+	public const string BuildTag = "dtrace5";
 
 	internal static Plugin Instance = null;
 
@@ -187,10 +187,12 @@ public class Plugin : BasePlugin
 		{
 			((ModulePatch)new MedsGoNextBodyPartPatch()).Enable();
 		});
-		TryEnable("BatchSurgery", () =>
-		{
-			((ModulePatch)new BatchSurgeryPatch()).Enable();
-		});
+		// SPT 5.0 / IL2CPP: 批量手术不再给 BaseHealthController<T>.TryGetBodyPartToApply 打 Harmony 补丁。
+		// 该泛型方法在 IL2CPP 里是共享原生体（ActiveHealthController.Effect 与 OfflineHealthController.Effect
+		// 同一份机器码），detour 后仓库（OfflineHealthController）治疗会走 DMD 重建体 → 泛型实参不匹配 →
+		// "Failed to compare two elements in the array" → 仓库治疗不可用/崩溃。
+		// 现在 arm 挪到 MedsGoNextBodyPartPatch 的 GoNextBodyPart 前缀里（局内专用、非泛型），这里只留日志。
+		Log.LogInfo((object)"[KirisameMedTiming] Patch enabled: BatchSurgery (armed from GoNextBodyPart prefix; no TryGetBodyPartToApply patch on SPT 5.0)");
 		TryEnable("MedsUseProbe", () =>
 		{
 			((ModulePatch)new MedsUseProbePatch()).Enable();

@@ -14,7 +14,7 @@ public record MedTimingMetadata : IModMetadata
 
 	public List<string>? Contributors { get; init; }
 
-	public Version Version { get; init; } = new Version("1.1.7", false);
+	public Version Version { get; init; } = new Version("1.1.8", false);
 
 	public Range SptVersion { get; init; } = new Range("~5.0.0", false);
 

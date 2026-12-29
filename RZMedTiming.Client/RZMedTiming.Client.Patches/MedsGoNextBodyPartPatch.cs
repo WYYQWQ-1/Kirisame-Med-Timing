@@ -42,6 +42,9 @@ internal class MedsGoNextBodyPartPatch : ModulePatch
 					bool isSurgicalKit = meds != null && meds.HealthEffectsComponent != null && meds.HealthEffectsComponent.AffectsAny(DestroyedFx);
 					bool isBlackedLimb = HasBlackedLimb(__instance, player);
 					MedAnimatorSpeed.Apply(controller, item, isSurgicalKit, isBlackedLimb);
+					// SPT 5.0: 批量手术在这里 arm（局内 GoNextBodyPart 专用）。旧版挂在泛型共享的
+					// BaseHealthController<Effect>.TryGetBodyPartToApply 上，会把仓库/非局内治疗一并弄坏。
+					BatchSurgeryPatch.TryArmFromGoNextBodyPart(player, item);
 				}
 			}
 		}

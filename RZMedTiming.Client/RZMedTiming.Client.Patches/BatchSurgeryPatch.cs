@@ -1,18 +1,27 @@
-using Object = UnityEngine.Object;
-using Effect = EFT.HealthSystem.ActiveHealthController.Effect;
 using System;
-using System.Collections.Generic;
-using System.Reflection;
+using Effect = EFT.HealthSystem.ActiveHealthController.Effect;
+using EFT;
 using EFT.HealthSystem;
 using EFT.InventoryLogic;
-using HarmonyLib;
 using JsonType;
-using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace KirisameMedTiming.Client.Patches;
 
-internal class BatchSurgeryPatch : ModulePatch
+/// <summary>
+/// 批量手术（可选，默认关）：一次手术把其余残疾肢体一并治好，每个肢体扣 1 点耐久。
+///
+/// SPT 5.0 / IL2CPP：本类不再继承 ModulePatch，也不再 Harmony 补丁
+/// BaseHealthController&lt;T&gt;.TryGetBodyPartToApply。
+/// 那个方法是 IL2CPP 泛型共享原生体（ActiveHealthController.Effect 与 OfflineHealthController.Effect
+/// 共用同一份机器码）：打了 detour 之后，仓库/非局内（OfflineHealthController）的调用会进 DMD
+/// 托管重建体，里面 List&lt;BodyPartHealHelper&lt;ActiveHealthController.Effect&gt;&gt;.Sort() 对
+/// BodyPartHealHelper&lt;OfflineHealthController.Effect&gt; 调 CompareTo 直接抛 MethodAccessException
+/// （日志：Failed to compare two elements in the array）→ 仓库治疗不可用/崩溃。
+/// 现在改为在局内专用、非泛型的 MedsInHandsOperation.GoNextBodyPart 前缀里 arm
+/// （调用点见 MedsGoNextBodyPartPatch.Prefix），时机与旧版 fastSearch=false 的 postfix 等价。
+/// </summary>
+internal static class BatchSurgeryPatch
 {
 	private static readonly string[] SurgicalKitIds = new string[3] { "5d02778e86f774203e7dedbe", "5d02797c86f774203f38e30a", "5e99735686f7744bfc4af32c" };
 
@@ -80,35 +89,28 @@ internal class BatchSurgeryPatch : ModulePatch
 		}
 	}
 
-	protected override MethodBase GetTargetMethod()
+	/// <summary>
+	/// 局内 GoNextBodyPart 开头（= 开始给某个肢体上手术包之前）调用。只对本地玩家（PlayerHealthController）、
+	/// 开启了批量手术、手里是 CMS / Surv12 / Sanitar 手术包且耐久 &gt; 1 时 arm。
+	/// 旧版这里是 TryGetBodyPartToApply 的 postfix（fastSearch == false），见类注释为何不能再用。
+	/// </summary>
+	internal static void TryArmFromGoNextBodyPart(Player player, Item item)
 	{
-		// SPT 5.0 / IL2CPP: 生成的方法签名使用 Il2CppSystem.Nullable<EBodyPart>&，不是 System.Nullable<EBodyPart>&。
-		Type[] array = new Type[4]
+		try
 		{
-			typeof(Item),
-			typeof(EBodyPart),
-			typeof(bool),
-			typeof(Il2CppSystem.Nullable<EBodyPart>).MakeByRefType()
-		};
-		return AccessTools.Method(typeof(BaseHealthController<Effect>), "TryGetBodyPartToApply", array, (Type[])null) ?? AccessTools.Method(typeof(PlayerHealthController), "TryGetBodyPartToApply", array, (Type[])null) ?? throw new InvalidOperationException("[KirisameMedTiming] TryGetBodyPartToApply not found — game version mismatch?");
-	}
-
-	[PatchPostfix]
-	private static void Postfix(BaseHealthController<Effect> __instance, Item item, EBodyPart bodyPart, bool fastSearch, ref Il2CppSystem.Nullable<EBodyPart> damagedBodyPart, ref bool __result)
-	{
-		// SPT 5.0 / IL2CPP: TryGetBodyPartToApply 声明在泛型基类 BaseHealthController<T> 上（泛型共享原生体）。
-		// 只对本地玩家的 PlayerHealthController 生效，其它实例直接放行。
-		if (__instance is not PlayerHealthController playerController)
-		{
-			return;
-		}
-		if (!Plugin.EnableBatchSurgery.Value || fastSearch)
-		{
-			return;
-		}
-		Meds val = (Meds)(object)((item is Meds) ? item : null);
-		if (val != null && val.MedKitComponent != null && IsSurgicalKit(item.StringTemplateId) && !(val.MedKitComponent.HpResource <= 1f))
-		{
+			if (!Plugin.EnableBatchSurgery.Value)
+			{
+				return;
+			}
+			Meds val = item as Meds;
+			if (val == null || val.MedKitComponent == null || !IsSurgicalKit(item.StringTemplateId) || val.MedKitComponent.HpResource <= 1f)
+			{
+				return;
+			}
+			if (player == null || player.ActiveHealthController is not PlayerHealthController playerController)
+			{
+				return;
+			}
 			if (Plugin.DebugLog.Value)
 			{
 				Plugin.Log.LogInfo((object)$"[KirisameMedTiming] Batch surgery armed (kit resource: {val.MedKitComponent.HpResource})");
@@ -119,8 +121,15 @@ internal class BatchSurgeryPatch : ModulePatch
 			RestoredInOp = 0;
 			TriggeredInOp = false;
 			ArmedCount++;
-			__instance.BodyPartRestoredEvent -= OnBodyPartRestored;
-			__instance.BodyPartRestoredEvent += OnBodyPartRestored;
+			((BaseHealthController<Effect>)(object)playerController).BodyPartRestoredEvent -= OnBodyPartRestored;
+			((BaseHealthController<Effect>)(object)playerController).BodyPartRestoredEvent += OnBodyPartRestored;
+		}
+		catch (Exception ex)
+		{
+			if (Plugin.DebugLog.Value)
+			{
+				Plugin.Log.LogWarning((object)("[KirisameMedTiming] Batch surgery arm failed: " + ex.Message));
+			}
 		}
 	}
 
